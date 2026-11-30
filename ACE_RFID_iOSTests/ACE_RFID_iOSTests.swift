@@ -1,707 +1,236 @@
 //
 //  ACE_RFID_iOSTests.swift
-//  ACE RFID iOS Tests
+//  Spool Programmer
 //
-//  Comprehensive unit tests for data models and business logic
+//  Tag encoding, naming parity with the ACE-RFID Android app, and profile storage
 //
 
 import XCTest
 import SwiftUI
-@testable import ACE_RFID_iOS
+@testable import SpoolProgrammer
 
 final class ACE_RFID_iOSTests: XCTestCase {
+    private var defaults: UserDefaults!
+    private let suiteName = "SpoolProgrammerTests"
     
-    // MARK: - Setup & Teardown
-    
-    override func setUpWithError() throws {
-        // Reset any shared state before each test
-        try super.setUpWithError()
+    override func setUp() {
+        super.setUp()
+        UserDefaults.standard.removePersistentDomain(forName: suiteName)
+        defaults = UserDefaults(suiteName: suiteName)
     }
     
-    override func tearDownWithError() throws {
-        try super.tearDownWithError()
-    }
-}
-
-// MARK: - FilamentType Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testFilamentTypeRawValues() {
-        XCTAssertEqual(FilamentType.pla.rawValue, "PLA")
-        XCTAssertEqual(FilamentType.abs.rawValue, "ABS")
-        XCTAssertEqual(FilamentType.petg.rawValue, "PETG")
-        XCTAssertEqual(FilamentType.tpu.rawValue, "TPU")
+    override func tearDown() {
+        UserDefaults.standard.removePersistentDomain(forName: suiteName)
+        super.tearDown()
     }
     
-    func testFilamentTypeAllCasesCount() {
-        // Ensure we have all 13 filament types
-        XCTAssertEqual(FilamentType.allCases.count, 13)
+    private func hex(_ bytes: ArraySlice<UInt8>) -> String {
+        bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
     }
     
-    func testFilamentTypeCodable() throws {
-        let type = FilamentType.petg
-        let encoded = try JSONEncoder().encode(type)
-        let decoded = try JSONDecoder().decode(FilamentType.self, from: encoded)
-        XCTAssertEqual(type, decoded)
-    }
-}
-
-// MARK: - SpoolSize Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testSpoolSizeRawValues() {
-        XCTAssertEqual(SpoolSize.kg500g.rawValue, "500g")
-        XCTAssertEqual(SpoolSize.kg1.rawValue, "1kg")
-        XCTAssertEqual(SpoolSize.kg2.rawValue, "2kg")
+    private func profile(_ brand: String, _ type: FilamentType, _ sku: String) -> FilamentProfile {
+        FilamentProfile(name: "\(brand) \(type.rawValue)", brand: brand, type: type, sku: sku,
+                        temperatures: .defaultTemperatures(for: type), isCustom: true)
     }
     
-    func testSpoolSizeByteConversion() {
-        XCTAssertEqual(SpoolSize.kg500g.toByte(), 0x01)
-        XCTAssertEqual(SpoolSize.kg1.toByte(), 0x02)
-        XCTAssertEqual(SpoolSize.kg2.toByte(), 0x04)
-    }
+    // MARK: - Tag layout
     
-    func testSpoolSizeFromByte() {
-        XCTAssertEqual(SpoolSize.fromByte(0x01), .kg500g)
-        XCTAssertEqual(SpoolSize.fromByte(0x02), .kg1)
-        XCTAssertEqual(SpoolSize.fromByte(0x04), .kg2)
-        XCTAssertEqual(SpoolSize.fromByte(0xFF), .kg1) // Default fallback
-        XCTAssertEqual(SpoolSize.fromByte(0x00), .kg1) // Default fallback
-    }
-    
-    func testSpoolSizeAllCases() {
-        XCTAssertEqual(SpoolSize.allCases.count, 3)
-    }
-}
-
-// MARK: - TemperatureSettings Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testTemperatureSettingsDefaults() {
-        let temps = TemperatureSettings()
-        XCTAssertEqual(temps.nozzleMin, 190)
-        XCTAssertEqual(temps.nozzleMax, 230)
-        XCTAssertEqual(temps.bedMin, 45)
-        XCTAssertEqual(temps.bedMax, 65)
-    }
-    
-    func testTemperatureSettingsCustomValues() {
-        let temps = TemperatureSettings(
-            nozzleMin: 200,
-            nozzleMax: 250,
-            bedMin: 50,
-            bedMax: 70
-        )
-        XCTAssertEqual(temps.nozzleMin, 200)
-        XCTAssertEqual(temps.nozzleMax, 250)
-        XCTAssertEqual(temps.bedMin, 50)
-        XCTAssertEqual(temps.bedMax, 70)
-    }
-    
-    func testTemperatureSettingsCodable() throws {
-        let temps = TemperatureSettings(nozzleMin: 210, nozzleMax: 240, bedMin: 55, bedMax: 75)
-        let encoded = try JSONEncoder().encode(temps)
-        let decoded = try JSONDecoder().decode(TemperatureSettings.self, from: encoded)
-        
-        XCTAssertEqual(temps.nozzleMin, decoded.nozzleMin)
-        XCTAssertEqual(temps.nozzleMax, decoded.nozzleMax)
-        XCTAssertEqual(temps.bedMin, decoded.bedMin)
-        XCTAssertEqual(temps.bedMax, decoded.bedMax)
-    }
-}
-
-// MARK: - FilamentProfile Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testFilamentProfileCreation() {
-        let profile = FilamentProfile(
-            name: "Test PLA",
-            brand: "TestBrand",
-            type: .pla,
-            sku: "TEST-001",
-            temperatures: TemperatureSettings(nozzleMin: 200, nozzleMax: 220, bedMin: 50, bedMax: 60),
-            isCustom: true
-        )
-        
-        XCTAssertEqual(profile.name, "Test PLA")
-        XCTAssertEqual(profile.brand, "TestBrand")
-        XCTAssertEqual(profile.type, .pla)
-        XCTAssertEqual(profile.sku, "TEST-001")
-        XCTAssertEqual(profile.temperatures.nozzleMin, 200)
-        XCTAssertTrue(profile.isCustom)
-    }
-    
-    func testFilamentProfileDisplayName() {
-        let profile = FilamentProfile(
-            name: "Special Edition",
-            brand: "Anycubic",
-            type: .pla,
-            sku: "AC-PLA-001",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        XCTAssertEqual(profile.displayName, "Anycubic Special Edition (PLA)")
-    }
-    
-    func testFilamentProfileCodable() throws {
-        let profile = FilamentProfile(
-            name: "Test PETG",
-            brand: "TestBrand",
-            type: .petg,
-            sku: "TB-PETG-100",
-            temperatures: TemperatureSettings(nozzleMin: 230, nozzleMax: 250, bedMin: 70, bedMax: 80),
-            isCustom: true
-        )
-        
-        let encoded = try JSONEncoder().encode(profile)
-        let decoded = try JSONDecoder().decode(FilamentProfile.self, from: encoded)
-        
-        XCTAssertEqual(profile.id, decoded.id)
-        XCTAssertEqual(profile.name, decoded.name)
-        XCTAssertEqual(profile.brand, decoded.brand)
-        XCTAssertEqual(profile.type, decoded.type)
-        XCTAssertEqual(profile.sku, decoded.sku)
-        XCTAssertEqual(profile.isCustom, decoded.isCustom)
-    }
-}
-
-// MARK: - RFIDTagData Encoding/Decoding Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testRFIDTagDataByteEncoding() {
-        let profile = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "SKU123",
-            temperatures: TemperatureSettings(nozzleMin: 200, nozzleMax: 220, bedMin: 50, bedMax: 60),
-            isCustom: false
-        )
-        
-        let tagData = RFIDTagData(
-            profile: profile,
-            color: .red,
-            spoolSize: .kg1
-        )
-        
-        let bytes = tagData.toBytes()
-        
-        // Should be exactly 144 bytes (36 pages * 4 bytes)
-        XCTAssertEqual(bytes.count, 144)
-        
-        // Verify SKU is in first 12 bytes
-        let skuBytes = bytes.prefix(12)
-        let skuString = String(bytes: skuBytes.filter { $0 != 0 }, encoding: .utf8)
-        XCTAssertEqual(skuString, "SKU123")
-        
-        // Verify brand is in bytes 12-27 (16 bytes)
-        let brandBytes = bytes[12..<28]
-        let brandString = String(bytes: brandBytes.filter { $0 != 0 }, encoding: .utf8)
-        XCTAssertEqual(brandString, "Brand")
-        
-        // Verify type is in bytes 28-39 (12 bytes)
-        let typeBytes = bytes[28..<40]
-        let typeString = String(bytes: typeBytes.filter { $0 != 0 }, encoding: .utf8)
-        XCTAssertEqual(typeString, "PLA")
-    }
-    
-    func testRFIDTagDataColorEncoding() {
-        let profile = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "SKU",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        let redData = RFIDTagData(profile: profile, color: .red, spoolSize: .kg1)
-        let blueData = RFIDTagData(profile: profile, color: .blue, spoolSize: .kg1)
-        
-        let redBytes = redData.toBytes()
-        let blueBytes = blueData.toBytes()
-        
-        // Color is at bytes 40-43 (ABGR format)
-        let redColorBytes = Array(redBytes[40..<44])
-        let blueColorBytes = Array(blueBytes[40..<44])
-        
-        // Colors should be different
-        XCTAssertNotEqual(redColorBytes, blueColorBytes)
-        
-        // Alpha should be 0xFF (byte 0)
-        XCTAssertEqual(redColorBytes[0], 0xFF)
-        XCTAssertEqual(blueColorBytes[0], 0xFF)
-    }
-    
-    func testRFIDTagDataTemperatureEncoding() {
-        let profile = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "SKU",
-            temperatures: TemperatureSettings(nozzleMin: 210, nozzleMax: 230, bedMin: 55, bedMax: 65),
-            isCustom: false
-        )
-        
-        let tagData = RFIDTagData(profile: profile, color: .white, spoolSize: .kg1)
-        let bytes = tagData.toBytes()
-        
-        // Temperatures start at byte 44
-        XCTAssertEqual(Int(bytes[44]) | (Int(bytes[45]) << 8), 210) // nozzleMin
-        XCTAssertEqual(Int(bytes[46]) | (Int(bytes[47]) << 8), 230) // nozzleMax
-        XCTAssertEqual(Int(bytes[48]) | (Int(bytes[49]) << 8), 55)  // bedMin
-        XCTAssertEqual(Int(bytes[50]) | (Int(bytes[51]) << 8), 65)  // bedMax
-    }
-    
-    func testRFIDTagDataSpoolSizeEncoding() {
-        let profile = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "SKU",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        let data500g = RFIDTagData(profile: profile, color: .white, spoolSize: .kg500g)
-        let data1kg = RFIDTagData(profile: profile, color: .white, spoolSize: .kg1)
-        let data2kg = RFIDTagData(profile: profile, color: .white, spoolSize: .kg2)
-        
-        let bytes500g = data500g.toBytes()
-        let bytes1kg = data1kg.toBytes()
-        let bytes2kg = data2kg.toBytes()
-        
-        // Spool size is at byte 52
-        XCTAssertEqual(bytes500g[52], 0x01)
-        XCTAssertEqual(bytes1kg[52], 0x02)
-        XCTAssertEqual(bytes2kg[52], 0x04)
-    }
-    
-    func testRFIDTagDataRoundTrip() {
-        let originalProfile = FilamentProfile(
-            name: "RoundTrip Test",
-            brand: "TestBrand",
-            type: .petg,
-            sku: "RT-001",
-            temperatures: TemperatureSettings(nozzleMin: 235, nozzleMax: 255, bedMin: 75, bedMax: 85),
-            isCustom: false
-        )
-        
-        let originalData = RFIDTagData(
-            profile: originalProfile,
-            color: Color(red: 0.8, green: 0.2, blue: 0.3),
-            spoolSize: .kg2
-        )
-        
-        let bytes = originalData.toBytes()
-        XCTAssertEqual(bytes.count, 144)
-        
-        // Decode back
-        let database = FilamentDatabase()
-        guard let decodedData = RFIDTagData.fromBytes(bytes, database: database) else {
-            XCTFail("Failed to decode bytes")
-            return
-        }
-        
-        // Verify profile data
-        XCTAssertEqual(decodedData.profile.sku, "RT-001")
-        XCTAssertEqual(decodedData.profile.brand, "TestBrand")
-        XCTAssertEqual(decodedData.profile.type, .petg)
-        XCTAssertEqual(decodedData.profile.temperatures.nozzleMin, 235)
-        XCTAssertEqual(decodedData.profile.temperatures.nozzleMax, 255)
-        XCTAssertEqual(decodedData.profile.temperatures.bedMin, 75)
-        XCTAssertEqual(decodedData.profile.temperatures.bedMax, 85)
-        
-        // Verify spool size
-        XCTAssertEqual(decodedData.spoolSize, .kg2)
-    }
-    
-    func testRFIDTagDataDecodingInvalidData() {
-        let database = FilamentDatabase()
-        
-        // Test with too short data
-        let shortData = [UInt8](repeating: 0, count: 50)
-        XCTAssertNil(RFIDTagData.fromBytes(shortData, database: database))
-        
-        // Test with empty data
-        let emptyData = [UInt8]()
-        XCTAssertNil(RFIDTagData.fromBytes(emptyData, database: database))
-    }
-    
-    func testRFIDTagDataDecodingWithPadding() {
-        let database = FilamentDatabase()
-        
-        // Create a minimal valid data structure
-        var bytes = [UInt8](repeating: 0, count: 144)
-        
-        // Set SKU with padding
-        let sku = "TEST"
-        for (i, char) in sku.utf8.enumerated() {
-            bytes[i] = char
-        }
-        
-        // Set brand with padding
-        let brand = "Brand"
-        for (i, char) in brand.utf8.enumerated() {
-            bytes[12 + i] = char
-        }
-        
-        // Set type with padding
-        let type = "PLA"
-        for (i, char) in type.utf8.enumerated() {
-            bytes[28 + i] = char
-        }
-        
-        // Set color (white: ABGR = FF FF FF FF)
-        bytes[40] = 0xFF // A
-        bytes[41] = 0xFF // B
-        bytes[42] = 0xFF // G
-        bytes[43] = 0xFF // R
-        
-        // Set temperatures (little-endian)
-        bytes[44] = 200 & 0xFF // nozzleMin low byte
-        bytes[45] = (200 >> 8) & 0xFF // nozzleMin high byte
-        bytes[46] = 220 & 0xFF
-        bytes[47] = (220 >> 8) & 0xFF
-        bytes[48] = 50 & 0xFF
-        bytes[49] = (50 >> 8) & 0xFF
-        bytes[50] = 60 & 0xFF
-        bytes[51] = (60 >> 8) & 0xFF
-        
-        // Set spool size
-        bytes[52] = 0x02 // 1kg
-        
-        let decoded = RFIDTagData.fromBytes(bytes, database: database)
-        XCTAssertNotNil(decoded)
-        XCTAssertEqual(decoded?.profile.sku, "TEST")
-        XCTAssertEqual(decoded?.profile.brand, "Brand")
-        XCTAssertEqual(decoded?.profile.type, .pla)
-        XCTAssertEqual(decoded?.spoolSize, .kg1)
-    }
-}
-
-// MARK: - FilamentDatabase Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testFilamentDatabaseInitialization() {
-        let database = FilamentDatabase()
-        
-        // Should have 18 default profiles (5 Anycubic + 13 Generic)
-        XCTAssertEqual(database.profiles.count, 18)
-    }
-    
-    func testFilamentDatabaseDefaultProfiles() {
-        let database = FilamentDatabase()
-        
-        // Check for Anycubic profiles
-        let anycubicProfiles = database.profiles.filter { $0.brand == "Anycubic" }
-        XCTAssertEqual(anycubicProfiles.count, 5)
-        
-        // Check for Generic profiles
-        let genericProfiles = database.profiles.filter { $0.brand == "Generic" }
-        XCTAssertEqual(genericProfiles.count, 13)
-        
-        // Verify all 13 filament types are covered in generic profiles
-        let genericTypes = Set(genericProfiles.map { $0.type })
-        XCTAssertEqual(genericTypes.count, 13)
-    }
-    
-    func testFilamentDatabaseAddProfile() {
-        let database = FilamentDatabase()
-        let initialCount = database.profiles.count
-        
-        let newProfile = FilamentProfile(
-            name: "Custom Test",
-            brand: "TestBrand",
-            type: .abs,
-            sku: "TEST-ABS",
-            temperatures: TemperatureSettings(),
-            isCustom: true
-        )
-        
-        database.profiles.append(newProfile)
-        XCTAssertEqual(database.profiles.count, initialCount + 1)
-        
-        // Verify the profile was added
-        XCTAssertTrue(database.profiles.contains(where: { $0.id == newProfile.id }))
-    }
-    
-    func testFilamentDatabaseRemoveProfile() {
-        let database = FilamentDatabase()
-        
-        let customProfile = FilamentProfile(
-            name: "To Remove",
-            brand: "TestBrand",
-            type: .pla,
-            sku: "REMOVE-ME",
-            temperatures: TemperatureSettings(),
-            isCustom: true
-        )
-        
-        database.profiles.append(customProfile)
-        let countAfterAdd = database.profiles.count
-        
-        database.profiles.removeAll(where: { $0.id == customProfile.id })
-        XCTAssertEqual(database.profiles.count, countAfterAdd - 1)
-        XCTAssertFalse(database.profiles.contains(where: { $0.id == customProfile.id }))
-    }
-    
-    func testFilamentDatabaseFindProfileBySKU() {
-        let database = FilamentDatabase()
-        
-        let foundProfile = database.profiles.first(where: { $0.sku == "AC-PLA-BLACK-1KG" })
-        XCTAssertNotNil(foundProfile)
-        XCTAssertEqual(foundProfile?.brand, "Anycubic")
-        XCTAssertEqual(foundProfile?.type, .pla)
-    }
-    
-    func testFilamentDatabaseFilterByType() {
-        let database = FilamentDatabase()
-        
-        let plaProfiles = database.profiles.filter { $0.type == .pla || $0.type == .plaPlus || $0.type == .plaMatte || $0.type == .plaSilk }
-        XCTAssertGreaterThan(plaProfiles.count, 0)
-        
-        let petgProfiles = database.profiles.filter { $0.type == .petg }
-        XCTAssertGreaterThan(petgProfiles.count, 0)
-    }
-}
-
-// MARK: - Color Conversion Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testColorToUIColorConversion() {
-        let red = Color.red
-        let uiColor = UIColor(red)
-        
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
-        
-        XCTAssertGreaterThan(r, 0.9) // Red should be close to 1.0
-        XCTAssertLessThan(g, 0.1)    // Green should be close to 0
-        XCTAssertLessThan(b, 0.1)    // Blue should be close to 0
-    }
-    
-    func testColorABGRFormat() {
-        // Test that color encoding uses ABGR format correctly
-        let profile = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "SKU",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        // Pure red: R=1.0, G=0, B=0
-        let redData = RFIDTagData(profile: profile, color: .red, spoolSize: .kg1)
-        let redBytes = redData.toBytes()
-        
-        // In ABGR format: [A=FF, B=00, G=00, R=FF]
-        XCTAssertEqual(redBytes[40], 0xFF) // Alpha
-        XCTAssertLessThan(redBytes[41], 10) // Blue (should be ~0)
-        XCTAssertLessThan(redBytes[42], 10) // Green (should be ~0)
-        XCTAssertGreaterThan(redBytes[43], 240) // Red (should be ~255)
-    }
-}
-
-// MARK: - String Encoding Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testStringToBytesPadding() {
-        // Test that strings are properly padded or truncated
-        let shortString = "ABC"
-        let longString = "ThisIsAVeryLongStringThatExceedsTheLimit"
-        
-        // For SKU (12 bytes max)
-        let profile1 = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: shortString,
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        let profile2 = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: longString,
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        let bytes1 = RFIDTagData(profile: profile1, color: .white, spoolSize: .kg1).toBytes()
-        let bytes2 = RFIDTagData(profile: profile2, color: .white, spoolSize: .kg1).toBytes()
-        
-        // Both should encode to valid 144-byte arrays
-        XCTAssertEqual(bytes1.count, 144)
-        XCTAssertEqual(bytes2.count, 144)
-        
-        // Short string should have padding (null bytes)
-        let skuBytes1 = bytes1.prefix(12)
-        XCTAssertTrue(skuBytes1.contains(0))
-        
-        // Long string should be truncated to fit
-        let skuBytes2 = bytes2.prefix(12)
-        let decodedSKU = String(bytes: skuBytes2.filter { $0 != 0 }, encoding: .utf8)
-        XCTAssertNotNil(decodedSKU)
-        XCTAssertLessThanOrEqual(decodedSKU?.count ?? 0, 12)
-    }
-}
-
-// MARK: - Edge Cases and Boundary Tests
-
-extension ACE_RFID_iOSTests {
-    
-    func testTemperatureBoundaries() {
-        // Test extreme temperature values
-        let extremeTemps = TemperatureSettings(
-            nozzleMin: 0,
-            nozzleMax: 500,
-            bedMin: 0,
-            bedMax: 150
-        )
-        
-        let profile = FilamentProfile(
-            name: "Extreme",
-            brand: "Brand",
-            type: .pla,
-            sku: "EXTREME",
-            temperatures: extremeTemps,
-            isCustom: false
-        )
-        
-        let tagData = RFIDTagData(profile: profile, color: .white, spoolSize: .kg1)
-        let bytes = tagData.toBytes()
-        
-        // Verify encoding doesn't corrupt values
-        XCTAssertEqual(bytes.count, 144)
-        
-        // Decode and verify
-        let database = FilamentDatabase()
-        let decoded = RFIDTagData.fromBytes(bytes, database: database)
-        XCTAssertNotNil(decoded)
-        XCTAssertEqual(decoded?.profile.temperatures.nozzleMin, 0)
-        XCTAssertEqual(decoded?.profile.temperatures.nozzleMax, 500)
-    }
-    
-    func testEmptyStrings() {
-        let profile = FilamentProfile(
-            name: "",
-            brand: "",
-            type: .pla,
-            sku: "",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        let tagData = RFIDTagData(profile: profile, color: .white, spoolSize: .kg1)
-        let bytes = tagData.toBytes()
+    /// The example tag documented in the ACE-RFID README
+    func testMatchesReferenceTag() {
+        var reference = profile("Anycubic", .pla, "AHPLLB-103")
+        reference.temperatures = TemperatureSettings(extruderMin: 200, extruderMax: 210, bedMin: 50, bedMax: 60)
+        let bytes = RFIDTagData(profile: reference, color: Color(red: 0, green: 1, blue: 0), spoolSize: .kg1).toBytes()
         
         XCTAssertEqual(bytes.count, 144)
-        
-        // Should still be decodable
-        let database = FilamentDatabase()
-        let decoded = RFIDTagData.fromBytes(bytes, database: database)
-        XCTAssertNotNil(decoded)
+        XCTAssertEqual(hex(bytes[0..<4]), "7B 00 65 00")
+        XCTAssertEqual(hex(bytes[4..<16]), "41 48 50 4C 4C 42 2D 31 30 33 00 00")
+        XCTAssertEqual(hex(bytes[24..<28]), "41 43 00 00", "Anycubic is stored as AC")
+        XCTAssertEqual(hex(bytes[44..<48]), "50 4C 41 00")
+        XCTAssertEqual(hex(bytes[64..<68]), "FF 00 FF 00", "Color is ABGR")
+        XCTAssertEqual(hex(bytes[80..<84]), "C8 00 D2 00")
+        XCTAssertEqual(hex(bytes[100..<104]), "32 00 3C 00")
+        XCTAssertEqual(hex(bytes[104..<108]), "AF 00 4A 01")
+        XCTAssertEqual(hex(bytes[108..<112]), "E8 03 00 00")
     }
     
-    func testAllSpoolSizesRoundTrip() {
-        let profile = FilamentProfile(
-            name: "Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "TEST",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        let database = FilamentDatabase()
-        
-        for spoolSize in SpoolSize.allCases {
-            let tagData = RFIDTagData(profile: profile, color: .white, spoolSize: spoolSize)
-            let bytes = tagData.toBytes()
-            let decoded = RFIDTagData.fromBytes(bytes, database: database)
-            
-            XCTAssertNotNil(decoded, "Failed to decode spool size: \(spoolSize.rawValue)")
-            XCTAssertEqual(decoded?.spoolSize, spoolSize, "Spool size mismatch for: \(spoolSize.rawValue)")
+    func testBlackIsStoredAsNearBlack() {
+        let bytes = RFIDTagData(profile: profile("Generic", .pla, ""), color: .black, spoolSize: .kg1).toBytes()
+        XCTAssertEqual(hex(bytes[64..<68]), "FF 01 01 01")
+        XCTAssertEqual(RFIDTagData.fromBytes(bytes)?.toBytes(), bytes)
+    }
+    
+    func testGrayscaleColorEncodes() {
+        let bytes = RFIDTagData(profile: profile("Generic", .pla, ""), color: .white, spoolSize: .kg1).toBytes()
+        XCTAssertEqual(hex(bytes[64..<68]), "FF FF FF FF")
+    }
+    
+    func testNonASCIITextKeepsLayout() {
+        let data = RFIDTagData(sku: String(repeating: "É", count: 20), brand: "Brändé", material: "PETG-CF",
+                               color: .red, temperatures: .defaultTemperatures(for: .petgCF), lengthMeters: 120)
+        let bytes = data.toBytes()
+        XCTAssertEqual(bytes.count, 144)
+        XCTAssertEqual(String(decoding: bytes[44..<51], as: UTF8.self), "PETG-CF")
+        XCTAssertEqual(RFIDTagData.fromBytes(bytes)?.sku, String(repeating: "É", count: 10))
+    }
+    
+    func testTextFieldIsAlwaysTwentyBytes() {
+        for text in ["", "A", String(repeating: "X", count: 40), "日本語のフィラメント名前です"] {
+            XCTAssertEqual(RFIDTagData.encodeText(text).count, 20)
         }
     }
     
-    func testAllFilamentTypesRoundTrip() {
-        let database = FilamentDatabase()
-        
-        for filamentType in FilamentType.allCases {
-            let profile = FilamentProfile(
-                name: "Test",
-                brand: "Brand",
-                type: filamentType,
-                sku: "TEST",
-                temperatures: TemperatureSettings(),
-                isCustom: false
-            )
-            
-            let tagData = RFIDTagData(profile: profile, color: .white, spoolSize: .kg1)
-            let bytes = tagData.toBytes()
-            let decoded = RFIDTagData.fromBytes(bytes, database: database)
-            
-            XCTAssertNotNil(decoded, "Failed to decode filament type: \(filamentType.rawValue)")
-            XCTAssertEqual(decoded?.profile.type, filamentType, "Filament type mismatch for: \(filamentType.rawValue)")
-        }
+    func testEmptyAndShortTagsAreRejected() {
+        XCTAssertNil(RFIDTagData.fromBytes([UInt8](repeating: 0, count: 144)))
+        XCTAssertNil(RFIDTagData.fromBytes([0x7B, 0x00]))
     }
-}
-
-// MARK: - Performance Tests
-
-extension ACE_RFID_iOSTests {
     
-    func testEncodingPerformance() {
-        let profile = FilamentProfile(
-            name: "Performance Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "PERF-001",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
-        
-        let tagData = RFIDTagData(profile: profile, color: .blue, spoolSize: .kg1)
-        
-        measure {
-            for _ in 0..<1000 {
-                _ = tagData.toBytes()
+    func testRoundTripEverySpoolSizeAndMaterial() {
+        for size in SpoolSize.allCases {
+            for type in FilamentType.allCases {
+                let written = RFIDTagData(profile: profile("Sunlu", type, "S-1"), color: .orange, spoolSize: size)
+                let read = RFIDTagData.fromBytes(written.toBytes())
+                XCTAssertEqual(read?.material, type.rawValue)
+                XCTAssertEqual(read?.spoolSize, size)
+                XCTAssertEqual(read?.temperatures, written.temperatures)
             }
         }
     }
     
-    func testDecodingPerformance() {
-        let profile = FilamentProfile(
-            name: "Performance Test",
-            brand: "Brand",
-            type: .pla,
-            sku: "PERF-001",
-            temperatures: TemperatureSettings(),
-            isCustom: false
-        )
+    // MARK: - Naming parity
+    
+    func testPLAPlusIsWrittenLikeAndroid() {
+        let bytes = RFIDTagData(profile: profile("Anycubic", .plaPlus, ""), color: .blue, spoolSize: .kg1).toBytes()
+        XCTAssertEqual(String(decoding: bytes[44..<48], as: UTF8.self), "PLA+")
+    }
+    
+    func testLegacyPLAPlusNameIsUnderstood() throws {
+        let decoded = try JSONDecoder().decode([FilamentType].self, from: Data(#"["PLA Plus","Odd-X"]"#.utf8))
+        XCTAssertEqual(decoded[0], .plaPlus)
+        XCTAssertEqual(decoded[1].rawValue, "Odd-X", "Unknown materials are kept, not turned into PLA")
+        XCTAssertEqual(String(data: try JSONEncoder().encode([FilamentType.plaPlus]), encoding: .utf8), #"["PLA+"]"#)
         
-        let tagData = RFIDTagData(profile: profile, color: .blue, spoolSize: .kg1)
-        let bytes = tagData.toBytes()
-        let database = FilamentDatabase()
+        var old = RFIDTagData(profile: profile("Anycubic", .pla, ""), color: .blue, spoolSize: .kg1).toBytes()
+        old.replaceSubrange(44..<64, with: RFIDTagData.encodeText("PLA Plus"))
+        XCTAssertEqual(RFIDTagData.fromBytes(old)?.material, "PLA+")
+    }
+    
+    func testBrandMapping() {
+        XCTAssertEqual(TagBrand.tagValue(for: "Anycubic"), "AC")
+        XCTAssertEqual(TagBrand.tagValue(for: "Sunlu"), "Sunlu")
+        XCTAssertEqual(TagBrand.displayName(for: "AC"), "Anycubic")
+    }
+    
+    func testAndroidSpoolLengths() {
+        XCTAssertEqual(SpoolSize.kg1.lengthInMeters, 330)
+        XCTAssertEqual(SpoolSize.kg0_75.lengthInMeters, 247)
+        XCTAssertEqual(SpoolSize.kg0_6.lengthInMeters, 198)
+        XCTAssertEqual(SpoolSize.kg0_5.lengthInMeters, 165)
+        XCTAssertEqual(SpoolSize.kg0_25.lengthInMeters, 82)
+    }
+    
+    // MARK: - Per-write data
+    
+    func testSKUOverrideAndCustomLength() {
+        let base = profile("Sunlu", .petg, "PROFILE")
+        let custom = RFIDTagData(profile: base, color: .blue, spoolSize: .kg1, sku: " 42 ", lengthMeters: 139)
+        XCTAssertEqual(custom.sku, "42")
+        XCTAssertEqual(custom.lengthMeters, 139)
+        XCTAssertNil(custom.spoolSize)
         
-        measure {
-            for _ in 0..<1000 {
-                _ = RFIDTagData.fromBytes(bytes, database: database)
-            }
+        let plain = RFIDTagData(profile: base, color: .blue, spoolSize: .kg1, sku: "  ", lengthMeters: nil)
+        XCTAssertEqual(plain.sku, "PROFILE")
+        XCTAssertEqual(plain.lengthMeters, 330)
+    }
+    
+    func testGramConversion() {
+        XCTAssertEqual(SpoolSize.length(forGrams: 1000), 330)
+        XCTAssertEqual(SpoolSize.length(forGrams: 500), 165)
+        XCTAssertEqual(SpoolSize.grams(forLength: 330), 1000)
+    }
+    
+    // MARK: - Profiles
+    
+    func testFreshInstallPresets() {
+        let database = FilamentDatabase(defaults: defaults)
+        XCTAssertEqual(database.profiles.count, 30)
+        XCTAssertTrue(database.profiles.contains { $0.type == .plaPlus && $0.sku == "AHPLPBK-102" })
+    }
+    
+    func testProfilesPersist() {
+        let database = FilamentDatabase(defaults: defaults)
+        database.addProfile(profile("Mine", .tpu, "T-9"))
+        XCTAssertTrue(FilamentDatabase(defaults: defaults).profiles.contains { $0.sku == "T-9" })
+    }
+    
+    func testUpgradeKeepsProfilesAndAddsNewMaterialsOnce() throws {
+        struct Saved: Codable {
+            var id = UUID()
+            var name: String
+            var brand: String
+            var type: String
+            var sku: String
+            var temperatures: TemperatureSettings
+            var isCustom: Bool
         }
+        let temps = TemperatureSettings(extruderMin: 205, extruderMax: 225, bedMin: 50, bedMax: 70)
+        let saved = [Saved(name: "Anycubic PLA Plus", brand: "Anycubic", type: "PLA Plus", sku: "AHPLLB-103",
+                           temperatures: temps, isCustom: true),
+                     Saved(name: "Mine", brand: "Sunlu", type: "PETG", sku: "7", temperatures: temps, isCustom: true)]
+        defaults.set(try JSONEncoder().encode(saved), forKey: "allFilamentProfiles")
+        
+        let upgraded = FilamentDatabase(defaults: defaults)
+        XCTAssertEqual(upgraded.profiles[0].type, .plaPlus)
+        XCTAssertEqual(upgraded.profiles[0].temperatures, temps)
+        XCTAssertEqual(upgraded.profiles.count, 2 + 13)
+        XCTAssertEqual(FilamentDatabase(defaults: defaults).profiles.count, 15)
+    }
+    
+    func testTagResolvesToExistingProfile() {
+        let database = FilamentDatabase(defaults: defaults)
+        let count = database.profiles.count
+        
+        // A tag from an older version of this app: full brand name, own SKU
+        let tag = RFIDTagData(sku: "SPOOL-7", brand: "Anycubic", material: "PLA+", color: .blue,
+                              temperatures: .defaultTemperatures(for: .plaPlus), lengthMeters: 330)
+        let match = tag.resolveProfile(in: database)
+        XCTAssertEqual(match.profile.brand, "Anycubic")
+        XCTAssertFalse(match.exactSKU)
+        XCTAssertEqual(database.profiles.count, count, "A per-spool SKU must not create a profile")
+        
+        let unknown = RFIDTagData(sku: "", brand: "NewBrand", material: "PCTG", color: .blue,
+                                  temperatures: .defaultTemperatures(for: FilamentType("PCTG")), lengthMeters: 330)
+        XCTAssertTrue(unknown.resolveProfile(in: database).exactSKU)
+        XCTAssertEqual(database.profiles.count, count + 1)
+    }
+    
+    func testBackupRoundTripSkipsDuplicates() throws {
+        let source = FilamentDatabase(defaults: defaults)
+        source.addProfile(profile("Mine", .asa, "A-1"))
+        let backup = source.exportData()
+        
+        XCTAssertEqual(try source.importProfiles(from: backup), 0)
+        source.deleteProfile(source.profiles.last!)
+        XCTAssertEqual(try source.importProfiles(from: backup), 1)
+        XCTAssertThrowsError(try source.importProfiles(from: Data("nope".utf8)))
+    }
+    
+    // MARK: - Tag types
+    
+    func testTagTypeFromVersionResponse() {
+        func version(_ size: UInt8) -> Data { Data([0x00, 0x04, 0x04, 0x02, 0x01, 0x00, size, 0x03]) }
+        XCTAssertEqual(NTAGType(versionResponse: version(0x0F)), .ntag213)
+        XCTAssertEqual(NTAGType(versionResponse: version(0x11)), .ntag215)
+        XCTAssertEqual(NTAGType(versionResponse: version(0x13)), .ntag216)
+        XCTAssertEqual(NTAGType(versionResponse: Data([0x00])), .unknown)
+    }
+    
+    func testConfigPagesPerTagType() {
+        XCTAssertEqual(NTAGType.ntag213.configPage, 41)
+        XCTAssertEqual(NTAGType.ntag215.configPage, 131)
+        XCTAssertEqual(NTAGType.ntag216.configPage, 227)
+        XCTAssertNil(NTAGType.unknown.configPage)
+        XCTAssertEqual(NTAGType.ntag215.dynamicLockPage, 130)
+        XCTAssertEqual(NTAGType.ntag215.label(forPage: 133), "PWD")
+        XCTAssertEqual(NTAGType.ntag213.label(forPage: 20), "Color")
     }
 }

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import PhotosUI
 
 struct ColorPickerView: View {
     @Binding var selectedColor: Color
@@ -16,6 +17,9 @@ struct ColorPickerView: View {
     @State private var blue: Double = 1.0
     @State private var hexInput = ""
     @State private var showHexAlert = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showCamera = false
+    @State private var samplingImage: SampledImage?
     
     let presetColors: [(name: String, color: Color)] = [
         ("Clear", Color(red: 0.95, green: 0.95, blue: 0.98, opacity: 0.95)), // Translucent/Natural filament
@@ -77,6 +81,23 @@ struct ColorPickerView: View {
                         Text("RGB: \(rgbString)")
                             .font(.system(.caption, design: .monospaced))
                             .foregroundColor(.secondary)
+                        
+                        // Pick a color from a picture of the filament
+                        HStack(spacing: 12) {
+                            PhotosPicker(selection: $photoItem, matching: .images) {
+                                Label("Photo", systemImage: "photo")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            
+                            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                                Button(action: { showCamera = true }) {
+                                    Label("Camera", systemImage: "camera")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                            }
+                        }
                     }
                     .padding(.horizontal)
                     .padding(.top, 8)
@@ -88,7 +109,7 @@ struct ColorPickerView: View {
                         HStack {
                             Image(systemName: "square.grid.3x3.fill")
                                 .foregroundColor(.secondary)
-                            Text("Preset Colors")
+                            Text("Presets")
                                 .font(.headline)
                         }
                         .padding(.horizontal)
@@ -123,7 +144,7 @@ struct ColorPickerView: View {
                         HStack {
                             Image(systemName: "paintpalette.fill")
                                 .foregroundColor(.secondary)
-                            Text("Custom Color")
+                            Text("Custom")
                                 .font(.headline)
                         }
                         .padding(.horizontal)
@@ -297,7 +318,7 @@ struct ColorPickerView: View {
                 .padding(.vertical)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Select Color")
+            .navigationTitle("Color")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -312,7 +333,7 @@ struct ColorPickerView: View {
                     .bold()
                 }
             }
-            .alert("Enter Hex Color", isPresented: $showHexAlert) {
+            .alert("Hex Color", isPresented: $showHexAlert) {
                 TextField("#RRGGBB", text: $hexInput)
                     .textInputAutocapitalization(.characters)
                 Button("Cancel", role: .cancel) { }
@@ -322,11 +343,31 @@ struct ColorPickerView: View {
                         updateFromColor()
                     }
                 }
-            } message: {
-                Text("Enter hex color (e.g., #FF5733)")
             }
             .onAppear {
                 updateFromColor()
+            }
+            .onChange(of: photoItem) { _, item in
+                guard let item = item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self),
+                       let image = UIImage(data: data) {
+                        samplingImage = SampledImage(image)
+                    }
+                    photoItem = nil
+                }
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraPicker { image in
+                    samplingImage = SampledImage(image)
+                }
+                .ignoresSafeArea()
+            }
+            .sheet(item: $samplingImage) { sampled in
+                PhotoColorSampler(sampled: sampled) { color in
+                    selectedColor = color
+                    updateFromColor()
+                }
             }
         }
     }
@@ -405,6 +446,172 @@ struct ColorPickerView: View {
         let b = Double(rgb & 0x0000FF) / 255.0
         
         return Color(red: r, green: g, blue: b)
+    }
+}
+
+// MARK: - Photo Color Sampling
+
+/// A photo redrawn upright at a modest size, with its pixels kept for sampling
+final class SampledImage: Identifiable {
+    let id = UUID()
+    let image: UIImage
+    private let pixels: [UInt8]
+    private let width: Int
+    private let height: Int
+    
+    init?(_ source: UIImage) {
+        let longest = max(source.size.width, source.size.height)
+        guard longest > 0 else { return nil }
+        let scale = min(1, 1024 / longest)
+        let size = CGSize(width: max(1, (source.size.width * scale).rounded()),
+                          height: max(1, (source.size.height * scale).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        // Redrawing bakes in the photo's orientation
+        let upright = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.draw(in: CGRect(origin: .zero, size: size))
+        }
+        
+        width = Int(size.width)
+        height = Int(size.height)
+        var buffer = [UInt8](repeating: 0, count: width * height * 4)
+        guard let cgImage = upright.cgImage,
+              let context = CGContext(data: &buffer, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        pixels = buffer
+        image = upright
+    }
+    
+    /// Average color around a point given in 0...1 image coordinates
+    func color(at point: CGPoint, radius: Int = 3) -> Color {
+        let cx = min(max(Int(point.x * CGFloat(width)), 0), width - 1)
+        let cy = min(max(Int(point.y * CGFloat(height)), 0), height - 1)
+        var r = 0, g = 0, b = 0, count = 0
+        for y in max(0, cy - radius)...min(height - 1, cy + radius) {
+            for x in max(0, cx - radius)...min(width - 1, cx + radius) {
+                let i = (y * width + x) * 4
+                r += Int(pixels[i])
+                g += Int(pixels[i + 1])
+                b += Int(pixels[i + 2])
+                count += 1
+            }
+        }
+        return Color(red: Double(r) / Double(count) / 255.0,
+                     green: Double(g) / Double(count) / 255.0,
+                     blue: Double(b) / Double(count) / 255.0)
+    }
+}
+
+struct PhotoColorSampler: View {
+    let sampled: SampledImage
+    let onPick: (Color) -> Void
+    @Environment(\.dismiss) var dismiss
+    
+    @State private var location: CGPoint?
+    @State private var picked: Color?
+    
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geometry in
+                let frame = fittedFrame(in: geometry.size)
+                ZStack(alignment: .topLeading) {
+                    Color.black
+                    Image(uiImage: sampled.image)
+                        .resizable()
+                        .frame(width: frame.width, height: frame.height)
+                        .position(x: frame.midX, y: frame.midY)
+                    
+                    if let location = location, let picked = picked {
+                        Circle()
+                            .fill(picked)
+                            .frame(width: 44, height: 44)
+                            .overlay(Circle().strokeBorder(Color.white, lineWidth: 3))
+                            .shadow(radius: 3)
+                            .position(x: location.x, y: location.y - 40)
+                    }
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0).onChanged { value in
+                        guard frame.width > 0, frame.height > 0 else { return }
+                        let x = min(max(value.location.x, frame.minX), frame.maxX)
+                        let y = min(max(value.location.y, frame.minY), frame.maxY)
+                        location = CGPoint(x: x, y: y)
+                        picked = sampled.color(at: CGPoint(x: (x - frame.minX) / frame.width,
+                                                           y: (y - frame.minY) / frame.height))
+                    }
+                )
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .navigationTitle("Tap a Color")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Use") {
+                        if let picked = picked {
+                            onPick(picked)
+                        }
+                        dismiss()
+                    }
+                    .bold()
+                    .disabled(picked == nil)
+                }
+            }
+        }
+    }
+    
+    /// Where the image sits when scaled to fit
+    private func fittedFrame(in size: CGSize) -> CGRect {
+        let imageSize = sampled.image.size
+        guard imageSize.width > 0, imageSize.height > 0, size.width > 0, size.height > 0 else { return .zero }
+        let scale = min(size.width / imageSize.width, size.height / imageSize.height)
+        let fitted = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+        return CGRect(x: (size.width - fitted.width) / 2, y: (size.height - fitted.height) / 2,
+                      width: fitted.width, height: fitted.height)
+    }
+}
+
+struct CameraPicker: UIViewControllerRepresentable {
+    let onImage: (UIImage) -> Void
+    @Environment(\.dismiss) var dismiss
+    
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+    
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) { }
+    
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+    
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+        
+        init(_ parent: CameraPicker) {
+            self.parent = parent
+        }
+        
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage {
+                parent.onImage(image)
+            }
+            parent.dismiss()
+        }
+        
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
+        }
     }
 }
 

@@ -1,33 +1,53 @@
-# App Store Submission Guide - Version 1.2.0
+# App Store Submission Guide - Version 1.3.0
 
 ## Current Version Info
-- **Marketing Version:** 1.2.0
-- **Build Number:** 3
+- **Marketing Version:** 1.3.0
+- **Build Number:** 4
 - **Bundle ID:** com.martinbogo.spoolprogrammer
 - **App Name:** Spool Programmer (Display: ACE Spool RFID Programmer)
 - **Deployment Target:** iOS 18.0
 - **Swift Version:** 5.0
 
-## ✅ Pre-Submission Checklist
+Version 1.2.0 (build 3) was never submitted. The App Store still has 1.1.0, so 1.3.0 includes everything from 1.2.0.
 
-### 1. Code & Build Status
-- ✅ All files committed to git
-- ✅ No compilation errors
-- ✅ BUILD SUCCEEDED
-- ✅ 5 commits ready to push to origin/main
+## Pre-Submission Checklist
 
-### 2. Version Numbers
-- ✅ Version 1.1.0 (MINOR bump for new features)
-- ✅ Build 2 (incremented from previous)
+### 1. Code and Build
+- [x] Builds for the simulator with no errors
+- [x] Unit tests pass (20 tests)
+- [ ] Changes committed and pushed
+- [ ] Tested on a physical iPhone with real tags (see below)
+
+### 2. Device Tests Before Submitting
+NFC cannot be tested in the simulator. Check these on a phone:
+- [ ] Write and verify on NTAG213, NTAG215 and NTAG216
+- [ ] Read a tag written by the Android app, and the reverse
+- [ ] A "PLA+" tag shows the right material on the ACE (issue #2 history)
+- [ ] An "AC" brand tag is recognised by the ACE
+- [ ] Status on an NTAG215 reports no password protection on a blank tag
+- [ ] Format on each tag size
+- [ ] Pull the tag away mid-write: the app should retry, then report a clear error
+- [ ] Camera and photo color pick
 
 ### 3. Features in This Release
-- ✅ Fixed NFC scanning failures on iOS 26
-- ✅ Broadened tag polling (ISO 14443 + ISO 15693)
-- ✅ Added NDEF entitlement for full NFC access
-- ✅ Improved session recovery (restartPolling on failure)
-- ✅ Better error messages and timeout guidance
-- ✅ Replaced deprecated NavigationView with NavigationStack
-- ✅ Deployment target raised to iOS 18.0
+- NFC: automatic retry when iOS drops the session or the tag moves (issue #10)
+- NFC: verification happens in the same scan as the write
+- NFC: correct lock and password pages for NTAG213, 215 and 216
+- NFC: default passwords tried on protected tags
+- Tags now match the Android app: brand "AC", material "PLA+", its SKUs and temperatures
+- 13 more Anycubic materials and a 600 g spool size
+- SKU for one spool only (issue #9) and custom filament amount in grams (issue #11)
+- Profile export and import
+- Color pick from a photo or the camera
+- Tag memory dump in Status
+- Shorter text throughout, confirmations before delete and format
+- From 1.2.0: iOS 26 NFC scanning fixes, editable default profiles
+
+### 4. App Store Connect Changes
+- **Privacy:** the app now asks for camera access (color pick). Nothing is collected, so the privacy label stays "Data Not Collected".
+- **Compatibility:** minimum iOS rises from 16.0 to 18.0.
+- **Description:** the current listing mentions widget support, which the app does not have.
+- **Screenshots:** the main screen changed, so `screenshots/01_main_screen.png` needs replacing.
 
 ## 🚀 Step-by-Step Submission Process
 
@@ -57,7 +77,7 @@ git push origin main
 
 In the Organizer window (after archive completes):
 
-1. **Select your archive** (should show version 1.2.0, build 3)
+1. **Select your archive** (should show version 1.3.0, build 4)
 
 2. **Click "Validate App"**
    - Choose your Apple ID/Team
@@ -127,37 +147,39 @@ In the Organizer window (after archive completes):
 
 1. **In App Store Connect → App Store tab:**
    - Click the "+" button next to "iOS App"
-   - Enter version: **1.2.0**
+   - Enter version: **1.3.0**
 
 2. **Fill Required Fields:**
 
    **What's New in This Version:**
    ```
-   Version 1.2.0 - iOS 26 Compatibility Update
+   More reliable writing
+   • Retries automatically if the connection drops
+   • Verifies in the same scan
+   • Fixed NFC scanning on iOS 26
+   • Correct status on NTAG215 and NTAG216 tags
+   • Tries default passwords on protected tags
 
-   Bug Fixes:
-   • Fixed NFC tag scanning failures on iOS 26
-   • Improved tag detection reliability with broader protocol support
-   • Better session recovery when connection is interrupted
+   New
+   • SKU for a single spool
+   • Custom filament amount in grams
+   • 13 more Anycubic materials, 600 g spools
+   • Pick a color from a photo
+   • Export and import profiles
+   • Tag memory dump
 
-   Improvements:
-   • Added ISO 15693 protocol support for wider tag compatibility
-   • Clearer error messages when tags cannot be read
-   • Helpful positioning tips when scans time out
-   • Updated UI framework for modern iOS
-
-   Requirements:
-   • Now requires iOS 18.0 or later
+   Tags now match the ACE-RFID Android app exactly.
+   Requires iOS 18 or later.
    ```
 
    **Promotional Text (Optional):**
    ```
-   Updated for iOS 26! Version 1.2.0 fixes NFC scanning issues and improves tag detection reliability for programming 3D printer filament spool RFID tags.
+   More reliable tag writing, per-spool SKUs, custom filament amounts, and tags that match the ACE-RFID Android app.
    ```
 
 3. **Select Your Build:**
    - Under "Build" section, click the "+" button
-   - Select build 3
+   - Select build 4
    - Click "Done"
 
 4. **Review Other Sections:**
@@ -202,9 +224,9 @@ In the Organizer window (after archive completes):
    NTAG213/215/216 NFC tags to test fully. The app reads and 
    writes filament spool information to NFC tags for 3D printing.
 
-   Version 1.2.0 fixes NFC scanning failures reported on iOS 26.
-   Changes include broader NFC protocol polling and improved 
-   session recovery. No new permissions or features beyond NFC.
+   Version 1.3.0 improves NFC reliability and adds per-spool data,
+   profile backup, and color pick from a photo. The camera is used
+   only to sample a color on the device; no image is stored or sent.
 
    Key features to test:
    • Main screen UI layout and navigation
@@ -317,22 +339,13 @@ grep -E "(MARKETING_VERSION|CURRENT_PROJECT_VERSION)" ACE_RFID_iOS.xcodeproj/pro
    - Monitor crash reports
    - Read user reviews
 
-3. **Plan Next Update:**
-   - Version 1.1.1 for bug fixes
-   - Version 1.2.0 for VoiceOver labels + temperature warnings
-   - Version 2.0.0 for major redesign (Widget support?)
-
-## ✅ Current Status
+## Current Status
 
 - [x] Code complete
-- [x] Version set to 1.1.0 (build 2)
-- [x] All commits in git
-- [ ] Pushed to GitHub (run: `git push origin main`)
+- [x] Version set to 1.3.0 (build 4)
+- [x] Unit tests passing
+- [ ] Tested on a physical iPhone
+- [ ] Committed and pushed
 - [ ] Archived in Xcode
 - [ ] Uploaded to App Store Connect
 - [ ] Submitted for review
-
-**Next Command:** `git push origin main`
-**Then:** Open Xcode and archive!
-
-Good luck! 🚀

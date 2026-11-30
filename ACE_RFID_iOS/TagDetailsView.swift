@@ -34,7 +34,7 @@ struct TagDetailsView: View {
                     
                     // UID
                     VStack(spacing: 8) {
-                        Text("Tag UID")
+                        Text("UID")
                             .font(.caption)
                             .foregroundColor(.secondary)
                         Text(details.uid)
@@ -48,7 +48,7 @@ struct TagDetailsView: View {
                     // Memory Usage Card
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Label("Memory Usage", systemImage: "internaldrive")
+                            Label("Memory", systemImage: "internaldrive")
                                 .font(.headline)
                             Spacer()
                             Text(String(format: "%.0f%%", details.memoryUsagePercent))
@@ -86,21 +86,21 @@ struct TagDetailsView: View {
                     
                     // Data Info Card
                     VStack(alignment: .leading, spacing: 12) {
-                        Label("Tag Contents", systemImage: "doc.text")
+                        Label("Contents", systemImage: "doc.text")
                             .font(.headline)
                         
                         if details.hasData, let dataType = details.dataType {
                             HStack {
                                 Image(systemName: "checkmark.circle.fill")
                                     .foregroundColor(.green)
-                                Text("Contains \(dataType) data")
+                                Text(dataType)
                                     .font(.subheadline)
                             }
                         } else {
                             HStack {
                                 Image(systemName: "circle")
                                     .foregroundColor(.gray)
-                                Text("No filament data detected")
+                                Text("Empty")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                             }
@@ -121,7 +121,7 @@ struct TagDetailsView: View {
                 .padding()
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Tag Details")
+            .navigationTitle("Tag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {

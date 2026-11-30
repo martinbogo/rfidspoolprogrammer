@@ -14,7 +14,12 @@ struct ContentView: View {
     
     @State private var selectedProfile: FilamentProfile?
     @State private var selectedColor: Color = .blue
-    @State private var selectedSpoolSize: SpoolSize = .kg1
+    @State private var selectedSpoolSize: SpoolSize = AppSettings.shared.defaultSpoolSize
+    /// SKU written for this spool only. Empty means the profile's own SKU.
+    @State private var spoolSKU = ""
+    /// Filament length in metres when it is not one of the standard spool sizes
+    @State private var customLength: Int?
+    @State private var awaitingLockStatus = false
     @State private var showingColorPicker = false
     @State private var showingAddFilament = false
     @State private var showingEditFilament = false
@@ -39,15 +44,25 @@ struct ContentView: View {
                         FilamentSelectionCard(
                             selectedProfile: $selectedProfile,
                             filamentDB: filamentDB,
+                            settings: settings,
                             showingAddFilament: $showingAddFilament,
-                            showingEditFilament: $showingEditFilament
+                            showingEditFilament: $showingEditFilament,
+                            onSelect: { profile in
+                                withAnimation(.spring(response: 0.3)) {
+                                    selectedProfile = profile
+                                    spoolSKU = ""
+                                }
+                            }
                         )
                         
                         // Spool Configuration Card
-                        if selectedProfile != nil {
+                        if let profile = selectedProfile {
                             SpoolConfigCard(
                                 selectedColor: $selectedColor,
                                 selectedSpoolSize: $selectedSpoolSize,
+                                spoolSKU: $spoolSKU,
+                                customLength: $customLength,
+                                profileSKU: profile.sku,
                                 showingColorPicker: $showingColorPicker
                             )
                         }
@@ -58,19 +73,21 @@ struct ContentView: View {
                             selectedProfile: selectedProfile,
                             selectedColor: selectedColor,
                             selectedSpoolSize: selectedSpoolSize,
-                            showingLockStatus: $showingLockStatus
+                            spoolSKU: spoolSKU,
+                            customLength: customLength,
+                            onCheckStatus: {
+                                nfcManager.tagLockStatus = ""
+                                awaitingLockStatus = true
+                                nfcManager.checkTagLockStatus()
+                            }
                         )
                     }
                     .padding(.horizontal)
-                    
-                    // Footer
-                    FooterView()
-                        .padding(.top, 20)
                 }
                 .padding(.vertical)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("RFID Spool Programmer")
+            .navigationTitle("Spool Programmer")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -103,7 +120,13 @@ struct ContentView: View {
             .sheet(isPresented: $showingAddFilament) {
                 AddFilamentView(database: filamentDB)
             }
-            .sheet(isPresented: $showingEditFilament) {
+            .sheet(isPresented: $showingEditFilament, onDismiss: {
+                // The selection is a copy, so pick up what the editor saved
+                if let id = selectedProfile?.id,
+                   let saved = filamentDB.profiles.first(where: { $0.id == id }) {
+                    selectedProfile = saved
+                }
+            }) {
                 if let profile = selectedProfile {
                     EditFilamentView(database: filamentDB, profile: profile)
                 }
@@ -115,36 +138,58 @@ struct ContentView: View {
                 AboutView()
             }
             .sheet(isPresented: $showingSettings) {
-                SettingsView(settings: settings)
+                SettingsView(settings: settings, database: filamentDB)
             }
             .sheet(isPresented: $showingTagDetails) {
                 if let details = currentTagDetails {
                     TagDetailsView(details: details)
                 }
             }
-            .onChange(of: nfcManager.lastReadBytes) { oldValue, newBytes in
-                if let bytes = newBytes, let tagData = RFIDTagData.fromBytes(bytes, database: filamentDB) {
-                    withAnimation(.spring(response: 0.3)) {
-                        selectedProfile = tagData.profile
-                        selectedColor = tagData.color
-                        selectedSpoolSize = tagData.spoolSize
-                        nfcManager.lastReadData = tagData
-                    }
-                    
-                    // Show tag details
-                    let memoryUsed = bytes.count
-                    let tagDetails = TagDetails(
-                        uid: nfcManager.tagUID,
-                        tagType: nfcManager.tagType.isEmpty ? "NTAG215" : nfcManager.tagType,
-                        memoryUsed: memoryUsed,
-                        memoryTotal: 504,
-                        readDate: Date(),
-                        hasData: true,
-                        dataType: "Filament: \(tagData.profile.name)"
-                    )
-                    currentTagDetails = tagDetails
-                    showingTagDetails = true
+            .onChange(of: nfcManager.tagLockStatus) { _, status in
+                // Show the result once the scan has produced one, not before
+                if awaitingLockStatus && !status.isEmpty {
+                    awaitingLockStatus = false
+                    showingLockStatus = true
                 }
+            }
+            .onChange(of: nfcManager.isScanning) { _, scanning in
+                if !scanning && nfcManager.tagLockStatus.isEmpty {
+                    awaitingLockStatus = false
+                }
+            }
+            .onChange(of: nfcManager.lastReadBytes) { _, newBytes in
+                guard let bytes = newBytes else { return }
+                guard let tagData = RFIDTagData.fromBytes(bytes) else {
+                    nfcManager.setStatus("Empty tag")
+                    return
+                }
+                
+                let match = tagData.resolveProfile(in: filamentDB)
+                withAnimation(.spring(response: 0.3)) {
+                    selectedProfile = match.profile
+                    selectedColor = tagData.color
+                    // A SKU that differs from the saved profile belongs to this spool
+                    spoolSKU = match.exactSKU ? "" : tagData.sku
+                    if let size = tagData.spoolSize {
+                        selectedSpoolSize = size
+                        customLength = nil
+                    } else {
+                        customLength = tagData.lengthMeters
+                    }
+                    nfcManager.lastReadData = tagData
+                }
+                
+                // Show tag details
+                currentTagDetails = TagDetails(
+                    uid: nfcManager.tagUID,
+                    tagType: nfcManager.tagType.isEmpty ? NTAGType.unknown.displayName : nfcManager.tagType,
+                    memoryUsed: 112,
+                    memoryTotal: nfcManager.tagUserBytes,
+                    readDate: Date(),
+                    hasData: true,
+                    dataType: tagData.summary
+                )
+                showingTagDetails = true
             }
         }
     }
@@ -156,12 +201,14 @@ struct ContentView: View {
             selectedProfile = nil
             selectedColor = .blue
             selectedSpoolSize = settings.defaultSpoolSize
+            spoolSKU = ""
+            customLength = nil
             nfcManager.tagUID = ""
             nfcManager.tagType = ""
             nfcManager.lastReadData = nil
             nfcManager.lastReadBytes = nil
             nfcManager.tagLockStatus = ""
-            nfcManager.statusMessage = ""
+            nfcManager.setStatus("")
         }
     }
 }
@@ -193,7 +240,7 @@ struct TagStatusCard: View {
             
             // Status
             VStack(spacing: 4) {
-                Text(nfcManager.tagUID.isEmpty ? "No Tag Detected" : "Tag Connected")
+                Text(nfcManager.tagUID.isEmpty ? "No Tag" : "Last Tag")
                     .font(.headline)
                     .foregroundColor(.primary)
                 
@@ -213,12 +260,9 @@ struct TagStatusCard: View {
             // Status Message
             if !nfcManager.statusMessage.isEmpty {
                 HStack(spacing: 8) {
-                    Image(systemName: nfcManager.statusMessage.contains("success") || 
-                                      nfcManager.statusMessage.contains("✅") ? 
-                                      "checkmark.circle.fill" : "info.circle.fill")
-                        .foregroundColor(nfcManager.statusMessage.contains("success") || 
-                                        nfcManager.statusMessage.contains("✅") ? 
-                                        .green : .orange)
+                    Image(systemName: statusStyle.icon)
+                        .foregroundColor(statusStyle.color)
+                        .accessibilityHidden(true)
                     
                     Text(nfcManager.statusMessage)
                         .font(.callout)
@@ -243,6 +287,14 @@ struct TagStatusCard: View {
         )
         .padding(.horizontal)
     }
+    
+    private var statusStyle: (icon: String, color: Color) {
+        switch nfcManager.statusLevel {
+        case .success: return ("checkmark.circle.fill", .green)
+        case .error: return ("xmark.octagon.fill", .red)
+        case .info: return ("info.circle.fill", .orange)
+        }
+    }
 }
 
 // MARK: - Filament Selection Card
@@ -250,13 +302,22 @@ struct TagStatusCard: View {
 struct FilamentSelectionCard: View {
     @Binding var selectedProfile: FilamentProfile?
     @ObservedObject var filamentDB: FilamentDatabase
+    @ObservedObject var settings: AppSettings
     @Binding var showingAddFilament: Bool
     @Binding var showingEditFilament: Bool
+    let onSelect: (FilamentProfile) -> Void
+    
+    @State private var confirmingDelete = false
+    
+    private func range(_ low: Int, _ high: Int) -> String {
+        let unit = settings.temperatureUnit
+        return "\(unit.convert(low))-\(unit.convert(high))\(unit.symbol)"
+    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Label("Filament Profile", systemImage: "cube.fill")
+                Label("Filament", systemImage: "cube.fill")
                     .font(.headline)
                 Spacer()
                 Button(action: { showingAddFilament = true }) {
@@ -264,16 +325,13 @@ struct FilamentSelectionCard: View {
                         .font(.title3)
                         .foregroundStyle(.blue)
                 }
+                .accessibilityLabel("Add filament")
             }
             
             // Profile Picker
             Menu {
                 ForEach(filamentDB.profiles) { profile in
-                    Button(action: { 
-                        withAnimation(.spring(response: 0.3)) {
-                            selectedProfile = profile
-                        }
-                    }) {
+                    Button(action: { onSelect(profile) }) {
                         HStack {
                             Text(profile.displayName)
                             if selectedProfile?.id == profile.id {
@@ -284,7 +342,7 @@ struct FilamentSelectionCard: View {
                 }
             } label: {
                 HStack {
-                    Text(selectedProfile?.displayName ?? "Select Material")
+                    Text(selectedProfile?.displayName ?? "Select")
                         .foregroundColor(selectedProfile == nil ? .secondary : .primary)
                     Spacer()
                     Image(systemName: "chevron.up.chevron.down")
@@ -313,21 +371,17 @@ struct FilamentSelectionCard: View {
                     
                     // Temperatures
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Temperature Settings", systemImage: "thermometer")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                        
                         HStack(spacing: 16) {
                             TemperatureBadge(
                                 icon: "flame",
                                 label: "Extruder",
-                                range: "\(profile.temperatures.extruderMin)-\(profile.temperatures.extruderMax)°C"
+                                range: range(profile.temperatures.extruderMin, profile.temperatures.extruderMax)
                             )
                             
                             TemperatureBadge(
                                 icon: "square.3.layers.3d.down.left",
                                 label: "Bed",
-                                range: "\(profile.temperatures.bedMin)-\(profile.temperatures.bedMax)°C"
+                                range: range(profile.temperatures.bedMin, profile.temperatures.bedMax)
                             )
                         }
                     }
@@ -342,14 +396,21 @@ struct FilamentSelectionCard: View {
                         }
                         .buttonStyle(.bordered)
                         
-                        Button(role: .destructive, action: {
-                            filamentDB.deleteProfile(profile)
-                            selectedProfile = nil
-                        }) {
+                        Button(role: .destructive, action: { confirmingDelete = true }) {
                             Label("Delete", systemImage: "trash")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
+                        .confirmationDialog("Delete \(profile.displayName)?",
+                                            isPresented: $confirmingDelete,
+                                            titleVisibility: .visible) {
+                            Button("Delete", role: .destructive) {
+                                filamentDB.deleteProfile(profile)
+                                withAnimation(.spring(response: 0.3)) {
+                                    selectedProfile = nil
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -367,11 +428,33 @@ struct FilamentSelectionCard: View {
 struct SpoolConfigCard: View {
     @Binding var selectedColor: Color
     @Binding var selectedSpoolSize: SpoolSize
+    @Binding var spoolSKU: String
+    @Binding var customLength: Int?
+    let profileSKU: String
     @Binding var showingColorPicker: Bool
+    
+    @State private var showingCustomAmount = false
+    @State private var customGrams = ""
+    /// What the user typed, kept so the label does not drift after rounding to metres
+    @State private var enteredGrams: Int?
+    
+    private func grams(for length: Int) -> Int {
+        if let entered = enteredGrams, SpoolSize.length(forGrams: entered) == length {
+            return entered
+        }
+        return SpoolSize.grams(forLength: length)
+    }
+    
+    private var amountLabel: String {
+        if let length = customLength {
+            return "\(grams(for: length)) g"
+        }
+        return selectedSpoolSize.rawValue
+    }
     
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Spool Settings", systemImage: "gearshape.fill")
+            Label("Spool", systemImage: "gearshape.fill")
                 .font(.headline)
             
             // Color and Spool Size Side by Side
@@ -403,13 +486,14 @@ struct SpoolConfigCard: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Color")
                 
                 // Spool Size Picker
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Image(systemName: "scalemass")
                             .font(.caption)
-                        Text("Spool Size")
+                        Text("Amount")
                             .font(.subheadline)
                     }
                     .foregroundColor(.secondary)
@@ -419,19 +503,34 @@ struct SpoolConfigCard: View {
                             Button(action: {
                                 withAnimation(.spring(response: 0.2)) {
                                     selectedSpoolSize = size
+                                    customLength = nil
                                 }
                             }) {
                                 HStack {
                                     Text(size.rawValue)
-                                    if selectedSpoolSize == size {
+                                    if customLength == nil && selectedSpoolSize == size {
                                         Image(systemName: "checkmark")
                                     }
                                 }
                             }
                         }
+                        
+                        Divider()
+                        
+                        Button(action: {
+                            customGrams = customLength.map { String(grams(for: $0)) } ?? ""
+                            showingCustomAmount = true
+                        }) {
+                            HStack {
+                                Text("Custom...")
+                                if customLength != nil {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
                     } label: {
                         HStack {
-                            Text(selectedSpoolSize.rawValue)
+                            Text(amountLabel)
                                 .foregroundColor(.primary)
                             Spacer()
                             Image(systemName: "chevron.up.chevron.down")
@@ -445,6 +544,7 @@ struct SpoolConfigCard: View {
                                 .fill(Color(.tertiarySystemGroupedBackground))
                         )
                     }
+                    .accessibilityLabel("Amount, \(amountLabel)")
                 }
                 .frame(maxWidth: .infinity)
                 .padding(12)
@@ -453,12 +553,71 @@ struct SpoolConfigCard: View {
                         .fill(Color(.secondarySystemGroupedBackground))
                 )
             }
+            
+            if let length = customLength {
+                Text("\(length) m on tag")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            
+            // SKU for this spool only
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "barcode")
+                        .font(.caption)
+                    Text("SKU")
+                        .font(.subheadline)
+                }
+                .foregroundColor(.secondary)
+                
+                TextField(profileSKU.isEmpty ? "Optional" : profileSKU, text: $spoolSKU)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(Color(.tertiarySystemGroupedBackground))
+                    )
+                    .onChange(of: spoolSKU) { _, value in
+                        // The tag has room for 20 bytes
+                        let fitted = String(decoding: RFIDTagData.encodeText(value).prefix { $0 != 0 }, as: UTF8.self)
+                        if fitted != value {
+                            spoolSKU = fitted
+                        }
+                    }
+                
+                Text("This tag only")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(.secondarySystemGroupedBackground))
+            )
         }
         .padding()
         .background(
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color(.systemBackground))
         )
+        .alert("Custom Amount", isPresented: $showingCustomAmount) {
+            TextField("Grams", text: $customGrams)
+                .keyboardType(.numberPad)
+            Button("Cancel", role: .cancel) { }
+            Button("Set") {
+                if let grams = Int(customGrams.trimmingCharacters(in: .whitespaces)), grams > 0 {
+                    // The tag's length field tops out at 65535 m
+                    enteredGrams = grams
+                    customLength = min(SpoolSize.length(forGrams: grams), 65535)
+                }
+            }
+        } message: {
+            Text("Grams on spool")
+        }
     }
 }
 
@@ -469,27 +628,33 @@ struct ActionButtonsCard: View {
     let selectedProfile: FilamentProfile?
     let selectedColor: Color
     let selectedSpoolSize: SpoolSize
-    @Binding var showingLockStatus: Bool
+    let spoolSKU: String
+    let customLength: Int?
+    let onCheckStatus: () -> Void
+    
+    @State private var confirmingFormat = false
     
     var body: some View {
         VStack(spacing: 12) {
             // Primary Action - Write
             Button(action: {
                 guard let profile = selectedProfile else {
-                    nfcManager.statusMessage = "⚠️ Please select a filament profile"
+                    nfcManager.setStatus("Select a filament")
                     return
                 }
                 let tagData = RFIDTagData(
                     profile: profile,
                     color: selectedColor,
-                    spoolSize: selectedSpoolSize
+                    spoolSize: selectedSpoolSize,
+                    sku: spoolSKU,
+                    lengthMeters: customLength
                 )
                 nfcManager.startWriteSession(data: tagData)
             }) {
                 HStack {
                     Image(systemName: "square.and.arrow.down")
                         .font(.title3)
-                    Text("Write to Tag")
+                    Text("Write")
                         .font(.headline)
                 }
                 .frame(maxWidth: .infinity)
@@ -531,8 +696,7 @@ struct ActionButtonsCard: View {
                     color: .orange,
                     disabled: nfcManager.isScanning
                 ) {
-                    nfcManager.checkTagLockStatus()
-                    showingLockStatus = true
+                    onCheckStatus()
                 }
                 
                 ActionButton(
@@ -541,8 +705,13 @@ struct ActionButtonsCard: View {
                     color: .red,
                     disabled: nfcManager.isScanning
                 ) {
-                    nfcManager.startFormatSession()
+                    confirmingFormat = true
                 }
+            }
+        }
+        .confirmationDialog("Erase tag?", isPresented: $confirmingFormat, titleVisibility: .visible) {
+            Button("Erase", role: .destructive) {
+                nfcManager.startFormatSession()
             }
         }
     }
@@ -626,44 +795,6 @@ struct TemperatureBadge: View {
     }
 }
 
-struct FooterView: View {
-    var body: some View {
-        VStack(spacing: 16) {
-            // App info
-            VStack(spacing: 8) {
-                Text("Spool Programmer")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                
-                Text("Programs NTAG213/215/216 tags for 3D printer filament spools")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                
-                Text("Based on ACE-RFID by DnG-Crafts")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-            }
-            .padding(.top, 8)
-            
-            // GitHub Link
-            Link(destination: URL(string: "https://github.com/martinbogo/rfidspoolprogrammer")!) {
-                HStack(spacing: 6) {
-                    Text("Fueled by Caffeine, Powered by GitHub")
-                        .font(.caption2)
-                    
-                    Image(systemName: "arrow.up.right.square")
-                        .font(.caption2)
-                }
-                .foregroundColor(.secondary)
-                .padding(.vertical, 8)
-            }
-        }
-        .padding(.horizontal)
-        .padding(.bottom, 20)
-    }
-}
-
 // MARK: - Lock Status View
 
 struct LockStatusView: View {
@@ -680,13 +811,8 @@ struct LockStatusView: View {
                                 .font(.system(size: 48))
                                 .foregroundColor(.secondary)
                             
-                            Text("No Lock Status")
+                            Text("No Status")
                                 .font(.headline)
-                            
-                            Text("Tap 'Status' button to check tag lock status")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 60)
@@ -699,7 +825,7 @@ struct LockStatusView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
             }
-            .navigationTitle("Lock Status")
+            .navigationTitle("Status")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -731,11 +857,11 @@ struct AddFilamentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Filament Information") {
+                Section("Filament") {
                     Toggle("Custom Brand", isOn: $useCustomBrand)
                     
                     if useCustomBrand {
-                        TextField("Brand Name", text: $brand)
+                        TextField("Brand", text: $brand)
                     } else {
                         Picker("Brand", selection: $selectedBrand) {
                             ForEach(filamentBrands, id: \.self) { brand in
@@ -749,17 +875,27 @@ struct AddFilamentView: View {
                             Text(type.rawValue).tag(type)
                         }
                     }
+                    .onChange(of: type) { _, newType in
+                        // A new profile starts from the material's usual temperatures
+                        let temps = TemperatureSettings.defaultTemperatures(for: newType)
+                        extruderMin = temps.extruderMin
+                        extruderMax = temps.extruderMax
+                        bedMin = temps.bedMin
+                        bedMax = temps.bedMax
+                    }
                     
-                    TextField("SKU / Serial", text: $sku)
+                    TextField("SKU", text: $sku)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
                 }
                 
-                Section("Temperature Settings") {
+                Section("Temperatures") {
                     Stepper("Extruder Min: \(extruderMin)°C", value: $extruderMin, in: 150...300, step: 5)
                     Stepper("Extruder Max: \(extruderMax)°C", value: $extruderMax, in: 150...300, step: 5)
                     Stepper("Bed Min: \(bedMin)°C", value: $bedMin, in: 0...120, step: 5)
                     Stepper("Bed Max: \(bedMax)°C", value: $bedMax, in: 0...120, step: 5)
                     
-                    Button("Load Defaults for \(type.rawValue)") {
+                    Button("Defaults") {
                         let temps = TemperatureSettings.defaultTemperatures(for: type)
                         extruderMin = temps.extruderMin
                         extruderMax = temps.extruderMax
@@ -783,10 +919,10 @@ struct AddFilamentView: View {
                             type: type,
                             sku: sku,
                             temperatures: TemperatureSettings(
-                                extruderMin: extruderMin,
-                                extruderMax: extruderMax,
-                                bedMin: bedMin,
-                                bedMax: bedMax
+                                extruderMin: min(extruderMin, extruderMax),
+                                extruderMax: max(extruderMin, extruderMax),
+                                bedMin: min(bedMin, bedMax),
+                                bedMax: max(bedMin, bedMax)
                             ),
                             isCustom: true
                         )
@@ -824,17 +960,19 @@ struct EditFilamentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Filament Information") {
-                    TextField("Brand Name", text: $brand)
+                Section("Filament") {
+                    TextField("Brand", text: $brand)
                     Picker("Type", selection: $type) {
-                        ForEach(FilamentType.allCases, id: \.self) { type in
+                        ForEach(FilamentType.options(including: type), id: \.self) { type in
                             Text(type.rawValue).tag(type)
                         }
                     }
-                    TextField("SKU / Serial", text: $sku)
+                    TextField("SKU", text: $sku)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
                 }
                 
-                Section("Temperature Settings") {
+                Section("Temperatures") {
                     Stepper("Extruder Min: \(extruderMin)°C", value: $extruderMin, in: 150...300, step: 5)
                     Stepper("Extruder Max: \(extruderMax)°C", value: $extruderMax, in: 150...300, step: 5)
                     Stepper("Bed Min: \(bedMin)°C", value: $bedMin, in: 0...120, step: 5)
@@ -855,10 +993,10 @@ struct EditFilamentView: View {
                         updatedProfile.sku = sku
                         updatedProfile.name = "\(brand) \(type.rawValue) \(sku)"
                         updatedProfile.temperatures = TemperatureSettings(
-                            extruderMin: extruderMin,
-                            extruderMax: extruderMax,
-                            bedMin: bedMin,
-                            bedMax: bedMax
+                            extruderMin: min(extruderMin, extruderMax),
+                            extruderMax: max(extruderMin, extruderMax),
+                            bedMin: min(bedMin, bedMax),
+                            bedMax: max(bedMin, bedMax)
                         )
                         database.updateProfile(updatedProfile)
                         dismiss()

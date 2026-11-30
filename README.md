@@ -6,16 +6,17 @@ An iOS application for programming RFID tags (NTAG213/215/216) for Anycubic 3D p
 
 ## Features
 
-- ✅ **Read/Write RFID Tags**: Read and write filament data to NFC RFID tags
-- ✅ **Filament Database**: Pre-loaded with common filament profiles and support for custom materials
-- ✅ **Color Picker**: Advanced color picker with gradient selector, RGB sliders, and preset colors
-- ✅ **Temperature Settings**: Configure extruder and bed temperatures for each material
-- ✅ **Multiple Spool Sizes**: Support for 0.25 KG to 5 KG spools
-- ✅ **Auto-Read Mode**: Automatically read tags when detected
+- **Read, write, format**: NTAG213, NTAG215 and NTAG216 tags in the ACE-RFID format
+- **Same tags as the Android app**: brand, material names and SKUs match ACE-RFID, so tags are interchangeable
+- **Filament profiles**: Anycubic presets plus your own, with export and import
+- **Per-spool data**: a SKU for one tag only, and a custom filament amount in grams
+- **Color**: presets, RGB sliders, hex entry, or pick from a photo
+- **Tag status**: lock bits, password settings and an optional memory dump
+- **Password-protected tags**: the default passwords are tried automatically
 
 ## Requirements
 
-- iOS 16.0 or later
+- iOS 18.0 or later
 - iPhone with NFC capability (iPhone 7 or later)
 - NTAG213, NTAG215, or NTAG216 compatible RFID tags
 
@@ -50,33 +51,34 @@ This iOS app is based on the [ACE-RFID](https://github.com/DnG-Crafts/ACE-RFID) 
 
 ### Reading a Tag
 
-1. Tap "Read Tag"
-2. Hold your iPhone near the RFID tag
-3. The app will display the tag's UID and stored information
-4. Filament profile, color, and spool size will be automatically loaded
+1. Tap **Read**
+2. Hold the top of the iPhone near the tag
+3. The filament, color, amount and SKU on the tag are loaded
 
 ### Writing a Tag
 
-1. Select a filament profile from the "Material" dropdown
-2. Choose a color using the color picker
-3. Select the spool size
-4. Tap "Write Tag"
-5. Hold your iPhone near the RFID tag
-6. Wait for the success message
+1. Select a filament
+2. Set the color and amount
+3. Optionally enter a SKU for this spool only
+4. Tap **Write** and hold the iPhone near the tag
 
-### Adding Custom Filaments
+The write is verified before the scan ends.
 
-1. Tap "Add Custom Filament"
-2. Enter the brand, type, SKU, and temperature settings
-3. Tap "Add"
-4. Your custom filament will appear in the material list
+### Adding Filaments
+
+Tap **+**, enter the brand, type, SKU and temperatures, then **Add**.
+
+### Tag Status
+
+**Status** shows lock bits and password settings. Turn on **Memory Dump in Status** in Settings to include every page.
 
 ### Formatting a Tag
 
-If a tag fails to write, you can format it:
-1. Tap "Format Tag"
-2. Hold your iPhone near the RFID tag
-3. The tag will be formatted for ACE compatibility
+**Format** erases the filament data. If the tag is protected with a default password, the password is removed.
+
+### Backup
+
+Settings > Profiles > **Export** saves all profiles as a JSON file. **Import** adds the profiles that are not already present.
 
 ## Tag Format
 
@@ -90,7 +92,7 @@ The app uses the same tag format as the original ACE-RFID project:
 - **Page 24**: Extruder temperature (min/max, 4 bytes)
 - **Page 29**: Bed temperature (min/max, 4 bytes)
 - **Page 30**: Filament parameters (diameter/length, 4 bytes)
-- **Page 31**: Unknown constant
+- **Page 31**: Constant 1000 (0xE8, 0x03, 0x00, 0x00)
 
 ## Technical Details
 
@@ -126,15 +128,22 @@ The app uses standard MIFARE commands:
 - Ensure you're running on a physical iPhone 7 or later
 - NFC does not work in the simulator
 
-### "Failed to write tag"
-- Try formatting the tag first
-- Ensure the tag is NTAG213, 215, or 216 compatible
-- Hold the iPhone steady near the tag
+### "Write failed"
+- Hold the top of the iPhone still, just above the tag
+- Check the tag with **Status**: locked or password-protected tags cannot be written
+- Use NTAG213, 215 or 216 tags
 
-### "Session error"
-- Make sure NFC is enabled in Settings
-- Try restarting the app
-- Check that the tag is within range
+### "NFC interrupted"
+- The app retries once on its own
+- If it keeps happening, restart the iPhone
+
+## Development
+
+Run the unit tests:
+
+```bash
+xcodebuild test -project ACE_RFID_iOS.xcodeproj -scheme ACE_RFID_iOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+```
 
 ## Contributing
 

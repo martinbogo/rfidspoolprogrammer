@@ -6,18 +6,42 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
+
+/// A profile backup as a JSON file
+struct ProfileBackup: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var data: Data
+    
+    init(data: Data) {
+        self.data = data
+    }
+    
+    init(configuration: ReadConfiguration) throws {
+        data = configuration.file.regularFileContents ?? Data()
+    }
+    
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
 
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
+    @ObservedObject var database: FilamentDatabase
     @Environment(\.dismiss) var dismiss
+    
+    @State private var exporting = false
+    @State private var importing = false
+    @State private var backup = ProfileBackup(data: Data())
+    @State private var backupResult = ""
     
     var body: some View {
         NavigationStack {
             List {
                                 // General Settings
-                Section(header: Text("General"), 
-                        footer: Text("Default spool size will be pre-selected when resetting or starting fresh.")) {
-                    Picker("Default Spool Size", selection: $settings.defaultSpoolSize) {
+                Section(header: Text("General")) {
+                    Picker("Default Size", selection: $settings.defaultSpoolSize) {
                         ForEach(SpoolSize.allCases, id: \.self) { size in
                             Text(size.rawValue).tag(size)
                         }
@@ -31,26 +55,35 @@ struct SettingsView: View {
                 }
                 
                 // NFC Settings
-                Section(header: Text("NFC Operations"),
-                        footer: Text("Auto-verify reads the tag after writing to ensure data was written correctly. Haptic feedback provides tactile confirmation of operations.")) {
-                    Toggle("Auto-Verify After Write", isOn: $settings.autoVerifyEnabled)
-                    Toggle("Haptic Feedback", isOn: $settings.hapticFeedbackEnabled)
+                Section(header: Text("NFC")) {
+                    Toggle("Verify After Write", isOn: $settings.autoVerifyEnabled)
+                    Toggle("Haptics", isOn: $settings.hapticFeedbackEnabled)
+                }
+                
+                // Profile backup
+                Section(header: Text("Profiles"), footer: Text(backupResult)) {
+                    Button("Export") {
+                        backup = ProfileBackup(data: database.exportData())
+                        exporting = true
+                    }
+                    Button("Import") {
+                        importing = true
+                    }
                 }
                 
                 // Advanced Settings
-                Section(header: Text("Advanced"),
-                        footer: Text("Debug information shows detailed technical data during NFC operations.")) {
-                    Toggle("Show Debug Information", isOn: $settings.showDebugInfo)
+                Section(header: Text("Advanced")) {
+                    Toggle("Memory Dump in Status", isOn: $settings.showDebugInfo)
                 }
                 
                 // Reset Section
-                Section(footer: Text("This will reset all settings to their default values.")) {
+                Section {
                     Button(role: .destructive) {
                         settings.resetToDefaults()
                     } label: {
                         HStack {
                             Image(systemName: "arrow.counterclockwise")
-                            Text("Reset All Settings to Defaults")
+                            Text("Reset Settings")
                         }
                     }
                 }
@@ -72,6 +105,27 @@ struct SettingsView: View {
                     }
                 }
             }
+            .fileExporter(isPresented: $exporting, document: backup, contentType: .json,
+                          defaultFilename: "SpoolProgrammer-Profiles") { result in
+                if case .failure = result {
+                    backupResult = "Export failed"
+                } else {
+                    backupResult = "Exported \(database.profiles.count)"
+                }
+            }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+                guard case .success(let url) = result else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer {
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                }
+                do {
+                    let added = try database.importProfiles(from: Data(contentsOf: url))
+                    backupResult = "Imported \(added)"
+                } catch {
+                    backupResult = "Not a profile backup"
+                }
+            }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -86,5 +140,5 @@ struct SettingsView: View {
 }
 
 #Preview {
-    SettingsView(settings: AppSettings.shared)
+    SettingsView(settings: AppSettings.shared, database: FilamentDatabase())
 }

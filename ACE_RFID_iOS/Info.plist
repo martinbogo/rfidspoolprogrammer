@@ -18,6 +18,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Pick a filament color from a photo.</string>
 	<key>NFCReaderUsageDescription</key>
 	<string>This app needs NFC access to read and write RFID tags for filament spool programming.</string>
 	<key>UILaunchStoryboardName</key>

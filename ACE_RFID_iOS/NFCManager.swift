@@ -21,19 +21,166 @@ private func debugLog(_ message: String) {
     #endif
 }
 
+// MARK: - Tag Types
+
+/// The NTAG21x variants this app writes. They differ in size, which moves
+/// the lock and password pages, so those must never be assumed.
+enum NTAGType: Equatable {
+    case ntag213
+    case ntag215
+    case ntag216
+    case unknown
+    
+    /// Reads the storage size byte of a GET_VERSION response
+    init(versionResponse: Data) {
+        guard versionResponse.count >= 7 else {
+            self = .unknown
+            return
+        }
+        switch versionResponse[versionResponse.startIndex + 6] {
+        case 0x0F: self = .ntag213
+        case 0x11: self = .ntag215
+        case 0x13: self = .ntag216
+        default: self = .unknown
+        }
+    }
+    
+    var displayName: String {
+        switch self {
+        case .ntag213: return "NTAG213"
+        case .ntag215: return "NTAG215"
+        case .ntag216: return "NTAG216"
+        case .unknown: return "NTAG213/215/216"
+        }
+    }
+    
+    /// User memory in bytes
+    var userBytes: Int {
+        switch self {
+        case .ntag213, .unknown: return 144
+        case .ntag215: return 504
+        case .ntag216: return 888
+        }
+    }
+    
+    /// Total pages, including configuration. Unknown tags are read up to the
+    /// end of the smallest variant's user memory.
+    var totalPages: Int {
+        switch self {
+        case .ntag213: return 45
+        case .ntag215: return 135
+        case .ntag216: return 231
+        case .unknown: return 40
+        }
+    }
+    
+    /// What a page holds, for the memory dump
+    func label(forPage page: Int) -> String {
+        switch page {
+        case 0, 1: return "UID"
+        case 2: return "Lock"
+        case 3: return "CC"
+        case 4: return "Header"
+        case 5...9: return "SKU"
+        case 10...14: return "Brand"
+        case 15...19: return "Type"
+        case 20: return "Color"
+        case 24: return "Extruder"
+        case 29: return "Bed"
+        case 30: return "Size"
+        default: break
+        }
+        if let lock = dynamicLockPage, page == Int(lock) { return "Dyn lock" }
+        if let config = configPage {
+            switch page - Int(config) {
+            case 0: return "Config"
+            case 1: return "Access"
+            case 2: return "PWD"
+            case 3: return "PACK"
+            default: break
+            }
+        }
+        return ""
+    }
+    
+    /// Page holding the dynamic lock bytes
+    var dynamicLockPage: UInt8? {
+        switch self {
+        case .ntag213: return 40
+        case .ntag215: return 130
+        case .ntag216: return 226
+        case .unknown: return nil
+        }
+    }
+    
+    /// First configuration page. AUTH0 is its byte 3; ACCESS, PWD and PACK follow.
+    var configPage: UInt8? {
+        switch self {
+        case .ntag213: return 41
+        case .ntag215: return 131
+        case .ntag216: return 227
+        case .unknown: return nil
+        }
+    }
+    
+    /// Size byte of the capability container. Unknown tags get the smallest
+    /// value because these bits cannot be cleared once written.
+    var capabilityContainerSize: UInt8 {
+        switch self {
+        case .ntag213, .unknown: return 0x12
+        case .ntag215: return 0x3E
+        case .ntag216: return 0x6D
+        }
+    }
+}
+
+enum StatusLevel {
+    case info
+    case success
+    case error
+}
+
+/// Result of inspecting a tag's lock and password configuration
+struct TagLockReport {
+    var text: String
+    var passwordProtected = false
+    var pagesLocked = false
+}
+
 class NFCManager: NSObject, ObservableObject {
     @Published var isScanning = false
     @Published var tagUID: String = ""
     @Published var tagType: String = ""
     @Published var statusMessage: String = ""
+    @Published var statusLevel: StatusLevel = .info
     @Published var lastReadData: RFIDTagData?
     @Published var lastReadBytes: [UInt8]?
     @Published var tagLockStatus: String = ""
     
-    // Store data for verification after write
-    private var dataToVerify: [UInt8]?
+    /// User memory of the last identified tag, in bytes
+    @Published var tagUserBytes: Int = NTAGType.unknown.userBytes
     
     private var nfcSession: NFCTagReaderSession?
+    
+    // Retry bookkeeping. A session iOS drops is reopened once; a tag that
+    // loses its connection is polled for again within the same session.
+    private var sessionRetryCount = 0
+    private var tagRetryCount = 0
+    private var operationFinished = true
+    private var passwordTried = false
+    
+    /// Factory default passwords, tried in this order as the Android app does
+    private static let defaultPasswords: [[UInt8]] = [
+        [0xFF, 0xFF, 0xFF, 0xFF],
+        [0x00, 0x00, 0x00, 0x00]
+    ]
+    private static let maxSessionRetries = 1
+    private static let maxTagRetries = 2
+    private static let sessionRetryDelay: TimeInterval = 1.0
+    
+    /// Last page this app writes, and the byte count of pages 4 through 31
+    fileprivate static let lastDataPage: UInt8 = 31
+    fileprivate static let writtenByteCount = 112
     private var currentOperation: NFCOperation = .none
     private var writeData: RFIDTagData?
     
@@ -48,7 +195,12 @@ class NFCManager: NSObject, ObservableObject {
         case write(RFIDTagData)
         case format
         case checkLock
-        case verifyWrite
+    }
+    
+    /// Sets the message shown on the main screen. Call on the main queue.
+    func setStatus(_ message: String, _ level: StatusLevel = .info) {
+        statusMessage = message
+        statusLevel = level
     }
     
     // MARK: - Haptic Feedback
@@ -77,282 +229,361 @@ class NFCManager: NSObject, ObservableObject {
     // MARK: - Public Methods
     
     func startReadSession() {
-        guard NFCTagReaderSession.readingAvailable else {
-            statusMessage = "NFC is not available on this device"
-            return
-        }
-        
-        currentOperation = .read
-        startSession(with: "Hold your iPhone near the RFID tag to read")
+        start(.read)
     }
     
     func startWriteSession(data: RFIDTagData) {
-        guard NFCTagReaderSession.readingAvailable else {
-            statusMessage = "NFC is not available on this device"
-            return
-        }
-        
-        currentOperation = .write(data)
         writeData = data
-        
-        // Important: Set polling option and alert message
-        nfcSession = NFCTagReaderSession(pollingOption: [.iso14443, .iso15693], delegate: self, queue: nil)
-        nfcSession?.alertMessage = "Hold iPhone near RFID tag to write.\n⚠️ Keep steady - do not move!"
-        nfcSession?.begin()
-        isScanning = true
+        start(.write(data))
     }
     
     func startFormatSession() {
-        guard NFCTagReaderSession.readingAvailable else {
-            statusMessage = "NFC is not available on this device"
-            return
-        }
-        
-        currentOperation = .format
-        startSession(with: "Hold your iPhone near the RFID tag to format")
+        start(.format)
     }
     
     func checkTagLockStatus() {
-        guard NFCTagReaderSession.readingAvailable else {
-            statusMessage = "NFC is not available on this device"
-            return
-        }
-        
-        currentOperation = .checkLock
-        startSession(with: "Hold your iPhone near the RFID tag to check lock status and configuration")
-    }
-    
-    private func startSession(with message: String) {
-        nfcSession = NFCTagReaderSession(pollingOption: [.iso14443, .iso15693], delegate: self)
-        nfcSession?.alertMessage = message
-        nfcSession?.begin()
-        isScanning = true
+        start(.checkLock)
     }
     
     func stopSession() {
+        operationFinished = true
         nfcSession?.invalidate()
         isScanning = false
     }
     
+    private func start(_ operation: NFCOperation) {
+        guard NFCTagReaderSession.readingAvailable else {
+            setStatus("NFC unavailable", .error)
+            return
+        }
+        
+        currentOperation = operation
+        sessionRetryCount = 0
+        beginSession()
+    }
+    
+    /// Opens a session for `currentOperation`. Also used to reopen one that iOS dropped.
+    private func beginSession() {
+        operationFinished = false
+        tagRetryCount = 0
+        passwordTried = false
+        nfcSession = NFCTagReaderSession(pollingOption: [.iso14443, .iso15693], delegate: self)
+        nfcSession?.alertMessage = sessionPrompt
+        nfcSession?.begin()
+        isScanning = true
+    }
+    
+    private var sessionPrompt: String {
+        switch currentOperation {
+        case .read, .checkLock, .none:
+            return "Hold near tag"
+        case .write:
+            return "Hold near tag. Keep steady."
+        case .format:
+            return "Hold near tag to erase"
+        }
+    }
+    
+    /// Closes the session and marks the operation as settled, so a late
+    /// invalidation callback does not trigger an automatic retry.
+    private func endSession(_ session: NFCTagReaderSession, alert: String? = nil, error: String? = nil) {
+        operationFinished = true
+        if let error = error {
+            session.invalidate(errorMessage: error)
+        } else {
+            if let alert = alert {
+                session.alertMessage = alert
+            }
+            session.invalidate()
+        }
+    }
+    
+    /// Asks the session to find the tag again after a dropped connection.
+    /// Returns false once the retry budget for this session is spent.
+    private func retryTag(_ session: NFCTagReaderSession) -> Bool {
+        guard tagRetryCount < Self.maxTagRetries else { return false }
+        tagRetryCount += 1
+        debugLog("Tag connection lost, restarting polling (attempt \(tagRetryCount))")
+        session.alertMessage = "Retrying. Hold steady."
+        session.restartPolling()
+        return true
+    }
+
     // MARK: - Helper Methods
     
-    private func readPassword(tag: NFCMiFareTag, completion: @escaping (String) -> Void) {
-        // Try to read configuration pages (43-44) to get password and PACK
-        debugLog("🔍 Attempting to read password from tag...")
-        
-        // Read page 43 (contains PWD - password)
-        let readCmd43 = Data([0x30, 43]) // READ command for page 43
-        tag.sendMiFareCommand(commandPacket: readCmd43) { response43, error43 in
-            if let error43 = error43 {
-                completion("❌ Cannot read password page: \(error43.localizedDescription)")
+    /// Identifies the tag with GET_VERSION. Only call this when a failure is
+    /// acceptable: a tag that does not know the command drops its connection,
+    /// so this reconnects before handing back `.unknown`.
+    private func identifyTag(_ tag: NFCMiFareTag, session: NFCTagReaderSession, completion: @escaping (NTAGType) -> Void) {
+        tag.sendMiFareCommand(commandPacket: Data([0x60])) { response, error in
+            if error == nil {
+                let type = NTAGType(versionResponse: response)
+                debugLog("Tag identified as \(type.displayName)")
+                completion(type)
                 return
             }
-            guard response43.count >= 4 else {
-                completion("❌ Invalid response from password page")
-                return
-            }
-            
-            // Page 43 contains PWD (password) - 4 bytes
-            let pwd = Array(response43.prefix(4))
-            let pwdString = pwd.map { String(format: "%02X", $0) }.joined(separator: " ")
-            
-            // Read page 44 (contains PACK - password acknowledge)
-            let readCmd44 = Data([0x30, 44])
-            tag.sendMiFareCommand(commandPacket: readCmd44) { response44, error44 in
-                if let error44 = error44 {
-                    completion("🔐 Password: \(pwdString)\n❌ Cannot read PACK: \(error44.localizedDescription)")
-                    return
-                }
-                guard response44.count >= 2 else {
-                    completion("🔐 Password: \(pwdString)\n❌ Invalid PACK response")
-                    return
-                }
-                
-                // Page 44 byte 0-1 contain PACK (password acknowledge)
-                let pack = Array(response44.prefix(2))
-                let packString = pack.map { String(format: "%02X", $0) }.joined(separator: " ")
-                
-                let result = "🔐 Password Configuration:\n" +
-                            "   PWD (Password): \(pwdString)\n" +
-                            "   PACK (Acknowledge): \(packString)\n" +
-                            "\n   💡 Use this password in the write function!\n"
-                
-                debugLog(result)
-                completion(result)
+            debugLog("GET_VERSION failed, reconnecting: \(error?.localizedDescription ?? "")")
+            session.connect(to: .miFare(tag)) { _ in
+                completion(.unknown)
             }
         }
     }
     
-    private func checkLockBytes(tag: NFCMiFareTag, completion: @escaping (String) -> Void) {
-        // Read page 2 for static lock bytes
-        let readCmd2 = Data([0x30, 0x02]) // READ command for page 2
-        tag.sendMiFareCommand(commandPacket: readCmd2) { response2, error2 in
-            if let error2 = error2 {
-                completion("❌ Failed to read lock bytes: \(error2.localizedDescription)")
+    private func checkLockBytes(tag: NFCMiFareTag, type: NTAGType, completion: @escaping (TagLockReport) -> Void) {
+        var report = TagLockReport(text: "Tag type: \(type.displayName)\n\n")
+        
+        // Page 2 holds the static lock bytes in bytes 2 and 3
+        tag.sendMiFareCommand(commandPacket: Data([0x30, 0x02])) { response, error in
+            if let error = error {
+                report.text += "Lock bytes unreadable"
+                completion(report)
                 return
             }
-            guard response2.count >= 16 else {
-                completion("❌ Invalid lock bytes response")
+            guard response.count >= 4 else {
+                report.text += "Lock bytes unreadable"
+                completion(report)
                 return
             }
             
-            let lockByte2 = response2[2]
-            let lockByte3 = response2[3]
+            let lock0 = response[2]
+            let lock1 = response[3]
+            report.text += String(format: "Static lock: %02X %02X\n", lock0, lock1)
             
-            debugLog("🔒 Lock bytes - Byte 2: \(String(format: "%02X", lockByte2)), Byte 3: \(String(format: "%02X", lockByte3))")
-            
-            var lockInfo = "Lock Status:\n"            // Check if pages 3-15 are locked (bit 3 of byte 2)
-            if lockByte2 & 0x08 != 0 {
-                lockInfo += "⚠️ Pages 3-15: LOCKED\n"
+            // lock0 bits 4-7 lock pages 4-7, lock1 locks pages 8-15
+            if (lock0 & 0xF0) != 0 || lock1 != 0 {
+                report.pagesLocked = true
+                report.text += "Pages 4-15: locked\n"
             } else {
-                lockInfo += "✅ Pages 3-15: Unlocked\n"
+                report.text += "Pages 4-15: writable\n"
+            }
+            if lock0 & 0x08 != 0 {
+                report.text += "CC: locked\n"
+            }
+            if lock0 & 0x07 != 0 {
+                report.text += "Lock bits: frozen\n"
             }
             
-            // Check if lock bits themselves are locked
-            if lockByte2 & 0x01 != 0 {
-                lockInfo += "🔒 Lock bits: PERMANENTLY LOCKED (cannot be changed!)\n"
-            } else {
-                lockInfo += "✅ Lock bits: Can be modified\n"
+            guard let dynamicLockPage = type.dynamicLockPage, let configPage = type.configPage else {
+                report.text += "\nUnknown tag type.\nDynamic locks and password not checked."
+                completion(report)
+                return
             }
             
-            // Check OTP (One Time Programmable) area lock
-            if lockByte2 & 0x02 != 0 {
-                lockInfo += "⚠️ OTP area: LOCKED\n"
-            } else {
-                lockInfo += "✅ OTP area: Unlocked\n"
-            }
-            
-            // Now check dynamic lock bytes (page 40) for NTAG215/216
-            // Note: NTAG213 has 45 pages total (0-44), so page 40 exists but is less commonly used
-            let readDynamicLock = Data([0x30, 0x28]) // Read page 40
-            tag.sendMiFareCommand(commandPacket: readDynamicLock) { response2, error2 in
-                if let error2 = error2 {
-                    lockInfo += "\n⚠️ Could not read dynamic lock bytes: \(error2.localizedDescription)\n"
-                    lockInfo += "(Tag might be NTAG213 without dynamic locks)"
-                    completion(lockInfo)
+            tag.sendMiFareCommand(commandPacket: Data([0x30, dynamicLockPage])) { dynResponse, dynError in
+                if let dynError = dynError {
+                    report.text += "\nDynamic lock unreadable"
+                    completion(report)
+                    return
+                }
+                guard dynResponse.count >= 3 else {
+                    report.text += "\nDynamic lock unreadable"
+                    completion(report)
                     return
                 }
                 
-                guard response2.count >= 3 else {
-                    completion(lockInfo + "\n(No dynamic lock bytes detected)")
-                    return
-                }
-                
-                let dynLock0 = response2[0]
-                let dynLock1 = response2[1]
-                let dynLock2 = response2[2]
-                
-                debugLog("🔒 Dynamic lock bytes: \(String(format: "%02X %02X %02X", dynLock0, dynLock1, dynLock2))")
-                
-                lockInfo += "\nDynamic Lock Bytes (NTAG213/215/216):\n"
-                
-                // Check if any dynamic lock bits are set
-                if dynLock0 != 0 || dynLock1 != 0 || dynLock2 != 0 {
-                    lockInfo += "⚠️ DYNAMIC LOCKS DETECTED!\n"
-                    lockInfo += String(format: "   Bytes: %02X %02X %02X\n", dynLock0, dynLock1, dynLock2)
-                    lockInfo += "   This may block pages 16+\n"
-                    
-                    // Check if pages around 4-31 are affected
-                    if dynLock0 & 0x01 != 0 {
-                        lockInfo += "   ⚠️ Pages 16-19 LOCKED\n"
-                    }
+                report.text += String(format: "\nDynamic lock: %02X %02X %02X\n",
+                                      dynResponse[0], dynResponse[1], dynResponse[2])
+                if dynResponse[0] != 0 || dynResponse[1] != 0 {
+                    report.pagesLocked = true
+                    report.text += "Pages 16+: locked\n"
                 } else {
-                    lockInfo += "✅ No dynamic locks set\n"
+                    report.text += "Pages 16+: writable\n"
                 }
                 
-                // Now check configuration pages (41-43) for password protection
-                let readConfig = Data([0x30, 0x29]) // Read page 41 (AUTH0, ACCESS)
-                tag.sendMiFareCommand(commandPacket: readConfig) { response3, error3 in
-                    if let error3 = error3 {
-                        lockInfo += "\n⚠️ Could not read config: \(error3.localizedDescription)"
-                        completion(lockInfo)
+                // Config page: byte 3 is AUTH0, the first page that needs a password.
+                // The next page starts with ACCESS, whose top bit also protects reads.
+                tag.sendMiFareCommand(commandPacket: Data([0x30, configPage])) { cfgResponse, cfgError in
+                    if let cfgError = cfgError {
+                        report.text += "\nPassword settings unreadable"
+                        completion(report)
+                        return
+                    }
+                    guard cfgResponse.count >= 5 else {
+                        report.text += "\nPassword settings unreadable"
+                        completion(report)
                         return
                     }
                     
-                    if response3.count >= 8 {
-                        // Page 41: byte 3 = AUTH0 (password protection start page)
-                        // Page 42: byte 0 = ACCESS (access bits)
-                        let auth0 = response3[3]
-                        let access = response3[4]
-                        
-                        lockInfo += "\nPassword Protection:\n"
-                        lockInfo += String(format: "   AUTH0: 0x%02X", auth0)
-                        
-                        if auth0 < 0xFF {
-                            lockInfo += " (Protection enabled from page \(auth0))\n"
-                            lockInfo += "   ACCESS: \(String(format: "0x%02X", access))\n"
-                            lockInfo += "\n   ℹ️ Password protection is CONFIGURED\n"
-                            lockInfo += "   AUTH0 indicates writes may require authentication.\n"
-                            lockInfo += "\n   💡 Try writing to tag to test actual protection status.\n"
-                            lockInfo += "   Factory tags often have protection enabled.\n"
-                            completion(lockInfo)
+                    let auth0 = cfgResponse[3]
+                    let access = cfgResponse[4]
+                    if auth0 <= configPage {
+                        report.text += "\nPassword: on from page \(auth0)\n"
+                        if access & 0x80 != 0 {
+                            report.text += "Read and write protected\n"
                         } else {
-                            lockInfo += " (No password protection)\n"
-                            lockInfo += "\n   ✅ AUTH0 disabled - Tag should be writable!\n"
-                            completion(lockInfo)
+                            report.text += "Write protected\n"
+                        }
+                        if auth0 <= NFCManager.lastDataPage {
+                            report.passwordProtected = true
+                            report.text += "Not writable by this app\n"
                         }
                     } else {
-                        completion(lockInfo)
+                        report.text += "\nPassword: off\n"
                     }
+                    completion(report)
                 }
             }
         }
     }
     
-    private func detectTagType(_ tag: NFCMiFareTag) -> String {
-        // Detect NTAG type based on available memory
-        // NTAG213: 180 bytes (45 pages, pages 0-44)
-        // NTAG215: 540 bytes (135 pages, pages 0-134)
-        // NTAG216: 924 bytes (231 pages, pages 0-230)
+    private func formatTag(_ tag: NFCMiFareTag, type: NTAGType, completion: @escaping (Bool) -> Void) {
+        debugLog("Starting tag format for \(type.displayName)")
         
-        // Try reading high page numbers to determine type
-        // This is best-effort detection without exhausting the NFC session
-        
-        // For now, we return a generic identifier since all three types
-        // work with our 144-byte data format (pages 4-39)
-        // NTAG213 has exactly the memory we need (144 bytes user memory)
-        return "NTAG213/215/216" // All compatible with our data format
-    }
-    
-    private func formatTag(_ tag: NFCMiFareTag, completion: @escaping (Bool) -> Void) {
-        debugLog("🔧 Starting tag format...")
-        debugLog("   Step 1: Writing Capability Container to page 3: E1 10 3E 00")
-        
-        // Write capability container FIRST (before exhausting the session)
-        let ccBytes: [UInt8] = [0xE1, 0x10, 0x3E, 0x00]
-        writePage(tag: tag, page: 3, data: Data(ccBytes)) { success in
-            if !success {
-                debugLog("❌ Failed to write capability container to page 3")
+        // Page 3 is the capability container. Its bits can only ever be set,
+        // never cleared, so leave a valid one alone and only write the value
+        // that matches this tag's size when it is missing.
+        tag.sendMiFareCommand(commandPacket: Data([0x30, 0x03])) { response, error in
+            if let error = error {
+                debugLog("Failed to read capability container: \(error.localizedDescription)")
                 completion(false)
                 return
             }
             
-            debugLog("   ✓ Page 3 (CC) written")
-            debugLog("   Step 2: Clearing page 2 (lock bytes): 00 00 00 00")
+            let clearUserData = {
+                let blankData = [UInt8](repeating: 0x00, count: 144)
+                self.writeAllPages(tag: tag, data: blankData) { success in
+                    debugLog(success ? "Format complete" : "Failed to clear user data")
+                    completion(success)
+                }
+            }
             
-            // Clear page 2
-            self.writePage(tag: tag, page: 2, data: Data([0x00, 0x00, 0x00, 0x00])) { success2 in
-                if !success2 {
-                    debugLog("❌ Failed to clear page 2")
+            if response.count >= 1 && response[0] == 0xE1 {
+                debugLog("Capability container already present, leaving it unchanged")
+                clearUserData()
+                return
+            }
+            
+            let ccBytes: [UInt8] = [0xE1, 0x10, type.capabilityContainerSize, 0x00]
+            self.writePage(tag: tag, page: 3, data: Data(ccBytes)) { success in
+                if !success {
+                    debugLog("Failed to write capability container to page 3")
                     completion(false)
                     return
                 }
-                
-                debugLog("   ✓ Page 2 (lock) cleared")
-                debugLog("   Step 3: Clearing all user data (pages 4-31)...")
-                
-                // Now clear all data pages using the working write function
-                let blankData = [UInt8](repeating: 0x00, count: 144)
-                self.writeAllPages(tag: tag, data: blankData) { success3 in
-                    if success3 {
-                        debugLog("   ✓ All user data cleared")
-                        debugLog("✅ Format complete!")
-                        debugLog("   📖 Do a 'Read Tag' to verify the format")
-                    } else {
-                        debugLog("❌ Failed to clear user data")
+                clearUserData()
+            }
+        }
+    }
+    
+    /// Authenticates with the default passwords. A wrong password drops the
+    /// tag's connection, so reconnect before trying the next one.
+    private func authenticate(_ tag: NFCMiFareTag, session: NFCTagReaderSession, index: Int = 0, completion: @escaping (Bool) -> Void) {
+        guard index < Self.defaultPasswords.count else {
+            completion(false)
+            return
+        }
+        
+        tag.sendMiFareCommand(commandPacket: Data([0x1B] + Self.defaultPasswords[index])) { response, error in
+            if error == nil && response.count >= 2 {
+                debugLog("Default password \(index + 1) accepted")
+                completion(true)
+                return
+            }
+            session.connect(to: .miFare(tag)) { _ in
+                self.authenticate(tag, session: session, index: index + 1, completion: completion)
+            }
+        }
+    }
+    
+    /// Turns password protection off on an authenticated tag: AUTH0 back to
+    /// 0xFF, then PWD, PACK and ACCESS cleared.
+    private func removePassword(tag: NFCMiFareTag, type: NTAGType, completion: @escaping () -> Void) {
+        guard let configPage = type.configPage else {
+            completion()
+            return
+        }
+        
+        tag.sendMiFareCommand(commandPacket: Data([0x30, configPage])) { response, error in
+            guard error == nil, response.count >= 4 else {
+                completion()
+                return
+            }
+            let config = Data([response[0], response[1], response[2], 0xFF])
+            let blank = Data([0x00, 0x00, 0x00, 0x00])
+            self.writePage(tag: tag, page: configPage, data: config) { _ in
+                self.writePage(tag: tag, page: configPage + 2, data: blank) { _ in
+                    self.writePage(tag: tag, page: configPage + 3, data: blank) { _ in
+                        self.writePage(tag: tag, page: configPage + 1, data: blank) { _ in
+                            completion()
+                        }
                     }
-                    completion(success3)
                 }
+            }
+        }
+    }
+    
+    /// Reads every page for the Status screen. Stops quietly at the first
+    /// page the tag refuses, which is where read protection starts.
+    private func dumpMemory(tag: NFCMiFareTag, type: NTAGType, completion: @escaping (String) -> Void) {
+        var lines = [String]()
+        
+        func readNext(_ page: Int) {
+            guard page < type.totalPages, page <= 255 else {
+                completion(lines.joined(separator: "\n"))
+                return
+            }
+            tag.sendMiFareCommand(commandPacket: Data([0x30, UInt8(page)])) { response, error in
+                guard error == nil, response.count >= 16 else {
+                    completion(lines.joined(separator: "\n"))
+                    return
+                }
+                let bytes = [UInt8](response)
+                for offset in 0..<4 where page + offset < type.totalPages {
+                    let hex = bytes[(offset * 4)..<(offset * 4 + 4)]
+                        .map { String(format: "%02X", $0) }
+                        .joined(separator: " ")
+                    let label = type.label(forPage: page + offset)
+                    lines.append(String(format: "%03d  %@  %@", page + offset, hex, label)
+                        .trimmingCharacters(in: .whitespaces))
+                }
+                readNext(page + 4)
+            }
+        }
+        
+        readNext(0)
+    }
+    
+    /// Works out why a write or format failed. A tag protected with a default
+    /// password is unlocked and handed to `retryUnlocked`; anything else is
+    /// reported to the user.
+    private func handleFailure(action: String, tag: NFCMiFareTag, session: NFCTagReaderSession,
+                               retryUnlocked: @escaping (NTAGType) -> Void) {
+        identifyTag(tag, session: session) { type in
+            self.checkLockBytes(tag: tag, type: type) { report in
+                if report.passwordProtected && !self.passwordTried {
+                    self.passwordTried = true
+                    session.alertMessage = "Trying default passwords..."
+                    self.authenticate(tag, session: session) { unlocked in
+                        if unlocked {
+                            retryUnlocked(type)
+                        } else {
+                            self.reportFailure(action: action, type: type, report: report, session: session)
+                        }
+                    }
+                    return
+                }
+                self.reportFailure(action: action, type: type, report: report, session: session)
+            }
+        }
+    }
+    
+    private func reportFailure(action: String, type: NTAGType, report: TagLockReport, session: NFCTagReaderSession) {
+        DispatchQueue.main.async {
+            self.tagLockStatus = report.text
+            if type != .unknown {
+                self.tagType = type.displayName
+            }
+            self.playErrorHaptic()
+            
+            if report.passwordProtected {
+                self.setStatus("\(action) failed: password protected", .error)
+                self.endSession(session, error: "Password protected")
+            } else if report.pagesLocked {
+                self.setStatus("\(action) failed: write-protected", .error)
+                self.endSession(session, error: "Write-protected")
+            } else {
+                self.setStatus("\(action) failed. Hold steady and retry.", .error)
+                self.endSession(session, error: "\(action) failed")
             }
         }
     }
@@ -418,58 +649,11 @@ class NFCManager: NSObject, ObservableObject {
         let endPage: UInt8 = 31 // Pages 4 through 31 (28 pages total, 112 bytes)
         
         debugLog("📝 Starting write: \(data.count) bytes to \(endPage - startPage + 1) pages")
-        debugLog("   Strategy: Direct writes (password auth not needed for this tag)")
-        
-        // Based on testing: PWD_AUTH causes connection loss on this tag
-        // But direct writes actually DO work! Just write directly.
         self.performDirectWrites(tag: tag, data: data, startPage: startPage, endPage: endPage, completion: completion)
     }
     
-    private func tryPasswordsAndWrite(tag: NFCMiFareTag, passwords: [[UInt8]], passwordIndex: Int, data: [UInt8], startPage: UInt8, endPage: UInt8, completion: @escaping (Bool) -> Void) {
-        
-        guard passwordIndex < passwords.count else {
-            debugLog("❌ All \(passwords.count) passwords failed!")
-            debugLog("   This tag requires a custom password that we don't know.")
-            completion(false)
-            return
-        }
-        
-        let password = passwords[passwordIndex]
-        debugLog("🔐 Trying password \(passwordIndex + 1)/\(passwords.count): \(password.map { String(format: "%02X", $0) }.joined(separator: " "))")
-        
-        var authCommand = Data([0x1B]) // PWD_AUTH
-        authCommand.append(contentsOf: password)
-        
-        nonisolated(unsafe) let capturedTag = tag
-        capturedTag.sendMiFareCommand(commandPacket: authCommand) { response, error in
-            if let error = error {
-                debugLog("   ❌ Password \(passwordIndex + 1) failed: \(error.localizedDescription)")
-                // Try next password
-                self.tryPasswordsAndWrite(tag: capturedTag, passwords: passwords, passwordIndex: passwordIndex + 1, data: data, startPage: startPage, endPage: endPage, completion: completion)
-                return
-            }
-            
-            // Check response
-            if response.count >= 2 {
-                let pack = response.prefix(2).map { String(format: "%02X", $0) }.joined(separator: " ")
-                debugLog("   ✅ SUCCESS! Password \(passwordIndex + 1) worked! PACK: \(pack)")
-                
-                // Now write with this authenticated session
-                self.performDirectWrites(tag: capturedTag, data: data, startPage: startPage, endPage: endPage, completion: completion)
-            } else if response.count == 1 && response[0] == 0x00 {
-                debugLog("   ❌ Password \(passwordIndex + 1) rejected (NAK)")
-                // Try next password
-                self.tryPasswordsAndWrite(tag: capturedTag, passwords: passwords, passwordIndex: passwordIndex + 1, data: data, startPage: startPage, endPage: endPage, completion: completion)
-            } else {
-                debugLog("   ⚠️ Unexpected response: \(response.map { String(format: "%02X", $0) }.joined(separator: " "))")
-                // Try next password
-                self.tryPasswordsAndWrite(tag: capturedTag, passwords: passwords, passwordIndex: passwordIndex + 1, data: data, startPage: startPage, endPage: endPage, completion: completion)
-            }
-        }
-    }
-    
     private func performDirectWrites(tag: NFCMiFareTag, data: [UInt8], startPage: UInt8, endPage: UInt8, completion: @escaping (Bool) -> Void) {
-        debugLog("📝 Starting authenticated writes...")
+        debugLog("Starting page writes...")
         
         // Create array of all write operations
         var writeOperations: [(page: UInt8, data: Data)] = []
@@ -547,32 +731,44 @@ extension NFCManager: NFCTagReaderSessionDelegate {
         
         DispatchQueue.main.async {
             self.isScanning = false
-            if let nfcError = error as? NFCReaderError {
-                switch nfcError.code {
-                case .readerSessionInvalidationErrorUserCanceled:
-                    break // User canceled, no message needed
-                case .readerSessionInvalidationErrorSessionTimeout:
-                    self.statusMessage = "NFC scan timed out.\n\n" +
-                                       "Tips:\n" +
-                                       "• Hold the top-back of your iPhone directly on the tag\n" +
-                                       "• Remove any phone case if thick\n" +
-                                       "• Ensure the tag is NTAG213/215/216 compatible\n" +
-                                       "• Try holding steady for 3-5 seconds"
-                case .readerSessionInvalidationErrorFirstNDEFTagRead:
-                    break
-                default:
-                    if case .verifyWrite = self.currentOperation {
-                        self.statusMessage = "Verification session error: \(error.localizedDescription)\n\n" +
-                                           "The write may have succeeded.\n" +
-                                           "Tip: Disable 'Auto-Verify' in Settings if this persists.\n" +
-                                           "Or use 'Read from Tag' to manually verify."
-                    } else {
-                        self.statusMessage = "NFC error: \(error.localizedDescription)\n\n" +
-                                           "Try moving your iPhone closer to the tag and hold steady."
+            guard let nfcError = error as? NFCReaderError else { return }
+            
+            switch nfcError.code {
+            case .readerSessionInvalidationErrorUserCanceled:
+                break // User canceled, no message needed
+            case .readerSessionInvalidationErrorSessionTimeout:
+                self.setStatus("Timed out. Hold the top of the iPhone on the tag.", .error)
+            case .readerSessionInvalidationErrorFirstNDEFTagRead:
+                break
+            case .readerSessionInvalidationErrorSessionTerminatedUnexpectedly,
+                 .readerSessionInvalidationErrorSystemIsBusy:
+                // iOS dropped the session itself. Reopen it once before bothering the user.
+                if self.canRetrySession {
+                    self.sessionRetryCount += 1
+                    self.setStatus("Retrying...", .info)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Self.sessionRetryDelay) {
+                        guard self.canRestartAfterDelay else { return }
+                        self.beginSession()
                     }
+                } else if !self.operationFinished {
+                    self.setStatus("NFC interrupted. Retry, or restart the iPhone.", .error)
+                }
+            default:
+                if !self.operationFinished {
+                    self.setStatus("NFC error: \(error.localizedDescription)", .error)
                 }
             }
         }
+    }
+    
+    private var canRetrySession: Bool {
+        if case .none = currentOperation { return false }
+        return !operationFinished && sessionRetryCount < Self.maxSessionRetries
+    }
+    
+    /// The user may have cancelled or started something else while we waited.
+    private var canRestartAfterDelay: Bool {
+        !operationFinished && !isScanning
     }
     
     func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
@@ -596,7 +792,9 @@ extension NFCManager: NFCTagReaderSessionDelegate {
                 
                 DispatchQueue.main.async {
                     self.tagUID = uidString
-                    self.tagType = self.detectTagType(tag)
+                    if self.tagType.isEmpty {
+                        self.tagType = NTAGType.unknown.displayName
+                    }
                     self.playDetectionHaptic()
                 }
                 
@@ -610,10 +808,8 @@ extension NFCManager: NFCTagReaderSessionDelegate {
                     self.performFormat(tag: tag, session: session)
                 case .checkLock:
                     self.performLockCheck(tag: tag, session: session)
-                case .verifyWrite:
-                    self.performVerifyWrite(tag: tag, session: session)
                 case .none:
-                    session.invalidate()
+                    self.endSession(session)
                 }
                 
             case .iso15693(let tag):
@@ -622,20 +818,17 @@ extension NFCManager: NFCTagReaderSessionDelegate {
                 DispatchQueue.main.async {
                     self.tagUID = uidString
                     self.tagType = "ISO 15693"
-                    self.statusMessage = "Detected ISO 15693 tag (UID: \(uidString))\n\n" +
-                                       "This tag type is not supported for read/write operations.\n" +
-                                       "This app requires NTAG213/215/216 (ISO 14443A) tags."
+                    self.setStatus("Unsupported tag (ISO 15693). Use NTAG213/215/216.", .error)
                     self.playErrorHaptic()
                 }
-                session.invalidate(errorMessage: "Unsupported tag type: ISO 15693.\nUse NTAG213/215/216 tags.")
+                self.endSession(session, error: "Unsupported tag")
                 
             default:
                 DispatchQueue.main.async {
-                    self.statusMessage = "Unsupported tag type detected.\n\n" +
-                                       "This app requires NTAG213/215/216 (ISO 14443A) tags."
+                    self.setStatus("Unsupported tag. Use NTAG213/215/216.", .error)
                     self.playErrorHaptic()
                 }
-                session.invalidate(errorMessage: "Unsupported tag type.\nUse NTAG213/215/216 tags.")
+                self.endSession(session, error: "Unsupported tag")
             }
         }
     }
@@ -643,236 +836,165 @@ extension NFCManager: NFCTagReaderSessionDelegate {
     private func performRead(tag: NFCMiFareTag, session: NFCTagReaderSession) {
         readPages(tag: tag, startPage: 4, count: 33) { readBytes in
             guard let readBytes = readBytes else {
-                session.invalidate(errorMessage: "Failed to read tag")
+                if self.retryTag(session) { return }
+                DispatchQueue.main.async {
+                    self.setStatus("Read failed. Hold steady and retry.", .error)
+                    self.playErrorHaptic()
+                }
+                self.endSession(session, error: "Read failed")
                 return
             }
             
-            DispatchQueue.main.async {
-                // Store the read bytes for parsing in ContentView
-                self.lastReadBytes = readBytes
-                self.statusMessage = "Tag read successfully - \(readBytes.count) bytes read"
-                self.playSuccessHaptic()
-                session.alertMessage = "Read successful!"
-                session.invalidate()
+            // The data is safely in hand, so identifying the tag cannot cost us the read.
+            self.identifyTag(tag, session: session) { type in
+                DispatchQueue.main.async {
+                    // Set the type first: the UI builds tag details when lastReadBytes changes
+                    self.tagType = type.displayName
+                    self.tagUserBytes = type.userBytes
+                    self.lastReadBytes = readBytes
+                    self.setStatus("Read", .success)
+                    self.playSuccessHaptic()
+                }
+                self.endSession(session, alert: "Read")
             }
         }
     }
     
     private func performWrite(tag: NFCMiFareTag, data: RFIDTagData, session: NFCTagReaderSession) {
         let bytes = data.toBytes()
-        debugLog("📋 Preparing to write \(bytes.count) bytes")
-        debugLog("   Profile: \(data.profile.displayName)")
+        debugLog("Preparing to write \(bytes.count) bytes")
+        debugLog("   Filament: \(data.summary)")
         debugLog("   Color: \(data.color)")
-        debugLog("   Spool: \(data.spoolSize.rawValue)")
+        debugLog("   Length: \(data.lengthMeters) m")
         
-        // Store data for verification
-        self.dataToVerify = bytes
-        
-        // Keep the session alive with informative message
-        session.alertMessage = "Keep iPhone near tag - Writing data..."
-        
-        // Try writing directly without format first
+        session.alertMessage = "Writing..."
+        write(bytes, to: tag, session: session)
+    }
+    
+    private func write(_ bytes: [UInt8], to tag: NFCMiFareTag, session: NFCTagReaderSession) {
         writeAllPages(tag: tag, data: bytes) { success in
-            if success {
+            guard success else {
+                // Most failures are a tag that moved. Find it again and start over
+                // before deciding the tag itself is the problem.
+                if self.retryTag(session) { return }
+                debugLog("Write failed. Checking tag protection...")
+                self.handleFailure(action: "Write", tag: tag, session: session) { _ in
+                    session.alertMessage = "Writing..."
+                    self.write(bytes, to: tag, session: session)
+                }
+                return
+            }
+            
+            guard AppSettings.shared.autoVerifyEnabled else {
                 DispatchQueue.main.async {
-                    self.statusMessage = "✅ Write complete - Starting verification..."
+                    self.setStatus("Written", .success)
                     self.playSuccessHaptic()
                 }
-                session.alertMessage = "✅ Write done! Keep near tag for verify..."
-                
-                // Check if auto-verify is enabled
-                if AppSettings.shared.autoVerifyEnabled {
-                    // Wait a moment then start verification in new session
-                    nonisolated(unsafe) let capturedSession = session
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
-                        capturedSession.invalidate()
-                        
-                        // Auto-start verify session after longer delay to ensure tag is ready
-                        // Increased from 1.0 to 1.5 seconds to prevent session errors
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                            self.currentOperation = .verifyWrite
-                            self.startSession(with: "Hold near tag to verify write...")
-                        }
-                    }
-                } else {
-                    // Just close the session without verify
-                    DispatchQueue.main.async {
-                        self.statusMessage = "✅ Write complete! (Auto-verify disabled in Settings)"
-                    }
-                    session.alertMessage = "✅ Write complete!"
-                    session.invalidate()
+                self.endSession(session, alert: "Written")
+                return
+            }
+            
+            // Verify while the tag is still connected. Opening a second session
+            // for this used to race with the first one closing.
+            session.alertMessage = "Verifying..."
+            self.verifyWrite(tag: tag, expected: bytes, session: session)
+        }
+    }
+    
+    private func verifyWrite(tag: NFCMiFareTag, expected: [UInt8], session: NFCTagReaderSession) {
+        debugLog("Starting verification read...")
+        
+        readPages(tag: tag, startPage: 4, count: 33) { readBytes in
+            guard let readBytes = readBytes else {
+                DispatchQueue.main.async {
+                    self.setStatus("Written, not verified. Read the tag to check.", .error)
+                    self.playErrorHaptic()
                 }
+                self.endSession(session, error: "Not verified")
+                return
+            }
+            
+            // Compare the pages this app writes (4 through 31)
+            let bytesToCompare = min(expected.count, readBytes.count, NFCManager.writtenByteCount)
+            var mismatchCount = 0
+            for i in 0..<bytesToCompare where readBytes[i] != expected[i] {
+                if mismatchCount == 0 {
+                    debugLog("First mismatch at byte \(i): expected \(String(format: "%02X", expected[i])), got \(String(format: "%02X", readBytes[i]))")
+                }
+                mismatchCount += 1
+            }
+            
+            if mismatchCount == 0 {
+                debugLog("Verification success: all \(bytesToCompare) bytes match")
+                DispatchQueue.main.async {
+                    self.setStatus("Written and verified", .success)
+                    self.playSuccessHaptic()
+                }
+                self.endSession(session, alert: "Verified")
             } else {
-                debugLog("⚠️ Write failed. Checking if tag is password-protected...")
-                
-                // Automatically check lock status to help diagnose the issue
-                self.checkLockBytes(tag: tag) { lockStatus in
-                    DispatchQueue.main.async {
-                        // Parse the lock status to see if it's password protected
-                        if lockStatus.contains("PASSWORD PROTECTED") || lockStatus.contains("PASSWORD REQUIRED") {
-                            self.statusMessage = "❌ Write failed: Tag is PASSWORD PROTECTED\n\n" +
-                                               "This tag requires a password for writing.\n" +
-                                               "Use the 'Status' button to see full lock details.\n\n" +
-                                               "💡 Solution: Use blank NTAG213/215/216 tags instead."
-                            self.playErrorHaptic()
-                            session.invalidate(errorMessage: "❌ Tag is password protected")
-                        } else if lockStatus.contains("LOCKED") && !lockStatus.contains("Unlocked") {
-                            self.statusMessage = "❌ Write failed: Tag has write-protection\n\n" +
-                                               "Some pages are locked.\n" +
-                                               "Use 'Status' button for details.\n\n" +
-                                               "Try: Format Tag first, or use different tag."
-                            self.playErrorHaptic()
-                            session.invalidate(errorMessage: "❌ Tag is write-protected")
-                        } else {
-                            // Unknown reason - provide general guidance
-                            self.statusMessage = "❌ Write failed\n\n" +
-                                               "Possible causes:\n" +
-                                               "• Tag connection lost\n" +
-                                               "• Tag incompatibility\n" +
-                                               "• Unknown write protection\n\n" +
-                                               "Try:\n" +
-                                               "1. Check tag with 'Status' button\n" +
-                                               "2. Try 'Format Tag' first\n" +
-                                               "3. Use blank NTAG213/215/216 tag"
-                            self.playErrorHaptic()
-                            session.invalidate(errorMessage: "❌ Write failed - Check Status")
-                        }
-                        
-                        // Store lock status for Status view
-                        self.tagLockStatus = lockStatus
-                    }
+                debugLog("Verification failed: \(mismatchCount) byte mismatches")
+                DispatchQueue.main.async {
+                    self.setStatus("Verify failed: \(mismatchCount) bytes differ", .error)
+                    self.playErrorHaptic()
                 }
+                self.endSession(session, error: "Verify failed")
             }
         }
     }
     
     private func performFormat(tag: NFCMiFareTag, session: NFCTagReaderSession) {
-        formatTag(tag) { success in
-            if success {
-                DispatchQueue.main.async {
-                    self.statusMessage = "✅ Tag formatted successfully"
-                    self.playSuccessHaptic()
-                }
-                session.alertMessage = "Format successful!"
-                session.invalidate()
-            } else {
-                debugLog("⚠️ Format failed. Checking if tag is password-protected...")
-                
-                // Automatically check lock status to help diagnose the issue
-                self.checkLockBytes(tag: tag) { lockStatus in
-                    DispatchQueue.main.async {
-                        // Parse the lock status to see if it's password protected
-                        if lockStatus.contains("PASSWORD PROTECTED") || lockStatus.contains("PASSWORD REQUIRED") {
-                            self.statusMessage = "❌ Format failed: Tag is PASSWORD PROTECTED\n\n" +
-                                               "This tag requires a password and cannot be formatted.\n" +
-                                               "Use the 'Status' button to see full lock details.\n\n" +
-                                               "💡 Solution: Use blank NTAG213/215/216 tags instead."
-                            self.playErrorHaptic()
-                            session.invalidate(errorMessage: "❌ Tag is password protected")
-                        } else if lockStatus.contains("PERMANENTLY LOCKED") {
-                            self.statusMessage = "❌ Format failed: Tag is PERMANENTLY LOCKED\n\n" +
-                                               "Lock bits cannot be changed.\n" +
-                                               "This tag cannot be reformatted.\n\n" +
-                                               "💡 Use a different blank tag."
-                            self.playErrorHaptic()
-                            session.invalidate(errorMessage: "❌ Tag permanently locked")
-                        } else if lockStatus.contains("LOCKED") && !lockStatus.contains("Unlocked") {
-                            self.statusMessage = "❌ Format failed: Tag has write-protection\n\n" +
-                                               "Some pages are locked and cannot be cleared.\n" +
-                                               "Use 'Status' button for details.\n\n" +
-                                               "💡 Use a different blank tag."
-                            self.playErrorHaptic()
-                            session.invalidate(errorMessage: "❌ Tag is write-protected")
-                        } else {
-                            // Unknown reason - provide general guidance
-                            self.statusMessage = "❌ Format failed\n\n" +
-                                               "Possible causes:\n" +
-                                               "• Tag connection lost\n" +
-                                               "• Tag incompatibility\n" +
-                                               "• Unknown write protection\n\n" +
-                                               "Try:\n" +
-                                               "1. Check tag with 'Status' button\n" +
-                                               "2. Use blank NTAG213/215/216 tag"
-                            self.playErrorHaptic()
-                            session.invalidate(errorMessage: "❌ Format failed - Check Status")
-                        }
-                        
-                        // Store lock status for Status view
-                        self.tagLockStatus = lockStatus
+        identifyTag(tag, session: session) { type in
+            self.format(tag, type: type, session: session)
+        }
+    }
+    
+    private func format(_ tag: NFCMiFareTag, type: NTAGType, session: NFCTagReaderSession) {
+        formatTag(tag, type: type) { success in
+            guard success else {
+                if self.retryTag(session) { return }
+                debugLog("Format failed. Checking tag protection...")
+                self.handleFailure(action: "Format", tag: tag, session: session) { unlockedType in
+                    // Formatting also takes the password off, as the Android app does
+                    self.removePassword(tag: tag, type: unlockedType) {
+                        self.format(tag, type: unlockedType, session: session)
                     }
                 }
+                return
             }
+            
+            DispatchQueue.main.async {
+                if type != .unknown {
+                    self.tagType = type.displayName
+                }
+                self.setStatus("Formatted", .success)
+                self.playSuccessHaptic()
+            }
+            self.endSession(session, alert: "Formatted")
         }
     }
     
     private func performLockCheck(tag: NFCMiFareTag, session: NFCTagReaderSession) {
-        checkLockBytes(tag: tag) { lockStatus in
-            DispatchQueue.main.async {
-                self.tagLockStatus = lockStatus
-                self.statusMessage = "Lock status checked"
-            }
-            debugLog(lockStatus)
-            session.alertMessage = "Lock status retrieved"
-            session.invalidate()
-        }
-    }
-    
-    private func performVerifyWrite(tag: NFCMiFareTag, session: NFCTagReaderSession) {
-        guard let expectedData = dataToVerify else {
-            session.invalidate(errorMessage: "No data to verify")
-            return
-        }
-        
-        debugLog("🔍 Starting verification read...")
-        
-        readPages(tag: tag, startPage: 4, count: 33) { readBytes in
-            guard let readBytes = readBytes else {
-                DispatchQueue.main.async {
-                    self.statusMessage = "❌ Verification failed - could not read tag"
-                    self.playErrorHaptic()
-                }
-                session.invalidate(errorMessage: "Verification read failed")
-                return
-            }
-            
-            // Compare first 112 bytes (28 pages * 4 bytes)
-            let bytesToCompare = min(expectedData.count, readBytes.count, 112)
-            let readData = Array(readBytes.prefix(bytesToCompare))
-            let expectedSubset = Array(expectedData.prefix(bytesToCompare))
-            
-            var mismatchCount = 0
-            var firstMismatch: (index: Int, expected: UInt8, actual: UInt8)?
-            
-            for i in 0..<bytesToCompare {
-                if readData[i] != expectedSubset[i] {
-                    mismatchCount += 1
-                    if firstMismatch == nil {
-                        firstMismatch = (i, expectedSubset[i], readData[i])
+        identifyTag(tag, session: session) { type in
+            self.checkLockBytes(tag: tag, type: type) { report in
+                let finish = { (text: String) in
+                    DispatchQueue.main.async {
+                        if type != .unknown {
+                            self.tagType = type.displayName
+                        }
+                        self.tagLockStatus = text
+                        self.setStatus("Status read", .success)
                     }
+                    self.endSession(session, alert: "Done")
+                }
+                
+                guard AppSettings.shared.showDebugInfo else {
+                    finish(report.text)
+                    return
+                }
+                self.dumpMemory(tag: tag, type: type) { dump in
+                    finish(dump.isEmpty ? report.text : report.text + "\nMemory\n" + dump)
                 }
             }
-            
-            if mismatchCount == 0 {
-                debugLog("✅ VERIFICATION SUCCESS: All \(bytesToCompare) bytes match!")
-                DispatchQueue.main.async {
-                    self.statusMessage = "✅ Write verified successfully - Data is correct!"
-                    self.playSuccessHaptic()
-                }
-                session.alertMessage = "✅ Verified! Data written correctly."
-            } else {
-                debugLog("❌ VERIFICATION FAILED: \(mismatchCount) byte mismatches")
-                if let first = firstMismatch {
-                    debugLog("   First mismatch at byte \(first.index): Expected \(String(format: "%02X", first.expected)), Got \(String(format: "%02X", first.actual))")
-                }
-                DispatchQueue.main.async {
-                    self.statusMessage = "❌ Verification failed - \(mismatchCount) bytes don't match"
-                    self.playErrorHaptic()
-                }
-                session.alertMessage = "❌ Verify failed - Data mismatch"
-            }
-            
-            session.invalidate()
-            self.dataToVerify = nil
         }
     }
 }

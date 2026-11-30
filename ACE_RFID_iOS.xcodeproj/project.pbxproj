@@ -19,6 +19,7 @@
 		1A000037000000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000038000000000000001 /* SettingsView.swift */; };
 		1A000039000000000000001 /* TagDetailsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000040000000000000001 /* TagDetailsModel.swift */; };
 		1A000041000000000000001 /* TagDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000042000000000000001 /* TagDetailsView.swift */; };
+		1A000101000000000000001 /* ACE_RFID_iOSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000102000000000000001 /* ACE_RFID_iOSTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,10 +38,29 @@
 		1A000038000000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		1A000040000000000000001 /* TagDetailsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagDetailsModel.swift; sourceTree = "<group>"; };
 		1A000042000000000000001 /* TagDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagDetailsView.swift; sourceTree = "<group>"; };
+		1A000102000000000000001 /* ACE_RFID_iOSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ACE_RFID_iOSTests.swift; sourceTree = "<group>"; };
+		1A000103000000000000001 /* ACE_RFID_iOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ACE_RFID_iOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXContainerItemProxy section */
+		1A000110000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A000024000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1A000020000000000000001;
+			remoteInfo = ACE_RFID_iOS;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		1A000016000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1A000108000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -54,6 +74,7 @@
 			isa = PBXGroup;
 			children = (
 				1A000018000000000000001 /* ACE_RFID_iOS */,
+				1A000104000000000000001 /* ACE_RFID_iOSTests */,
 				1A000019000000000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -83,8 +104,17 @@
 			isa = PBXGroup;
 			children = (
 				1A000013000000000000001 /* ACE_RFID_iOS.app */,
+				1A000103000000000000001 /* ACE_RFID_iOSTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		1A000104000000000000001 /* ACE_RFID_iOSTests */ = {
+			isa = PBXGroup;
+			children = (
+				1A000102000000000000001 /* ACE_RFID_iOSTests.swift */,
+			);
+			path = ACE_RFID_iOSTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -107,6 +137,23 @@
 			productReference = 1A000013000000000000001 /* ACE_RFID_iOS.app */;
 			productType = "com.apple.product-type.application";
 		};
+		1A000105000000000000001 /* ACE_RFID_iOSTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A000106000000000000001 /* Build configuration list for PBXNativeTarget "ACE_RFID_iOSTests" */;
+			buildPhases = (
+				1A000107000000000000001 /* Sources */,
+				1A000108000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1A000109000000000000001 /* PBXTargetDependency */,
+			);
+			name = ACE_RFID_iOSTests;
+			productName = ACE_RFID_iOSTests;
+			productReference = 1A000103000000000000001 /* ACE_RFID_iOSTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -119,6 +166,10 @@
 				TargetAttributes = {
 					1A000020000000000000001 = {
 						CreatedOnToolsVersion = 15.0;
+					};
+					1A000105000000000000001 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = 1A000020000000000000001;
 					};
 				};
 			};
@@ -136,6 +187,7 @@
 			projectRoot = "";
 			targets = (
 				1A000020000000000000001 /* ACE_RFID_iOS */,
+				1A000105000000000000001 /* ACE_RFID_iOSTests */,
 			);
 		};
 /* End PBXProject section */
@@ -170,7 +222,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1A000107000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1A000101000000000000001 /* ACE_RFID_iOSTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1A000109000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1A000020000000000000001 /* ACE_RFID_iOS */;
+			targetProxy = 1A000110000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1A000026000000000000001 /* Debug */ = {
@@ -302,7 +370,7 @@
 				CODE_SIGN_ENTITLEMENTS = ACE_RFID_iOS/ACE_RFID_iOS.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = 5QAGYV54MK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -319,7 +387,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.martinbogo.spoolprogrammer;
 				PRODUCT_NAME = SpoolProgrammer;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -337,7 +405,7 @@
 				CODE_SIGN_ENTITLEMENTS = ACE_RFID_iOS/ACE_RFID_iOS.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = 5QAGYV54MK;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -354,13 +422,51 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.0;
+				MARKETING_VERSION = 1.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.martinbogo.spoolprogrammer;
 				PRODUCT_NAME = SpoolProgrammer;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		1A000111000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5QAGYV54MK;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.martinbogo.spoolprogrammer.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpoolProgrammer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SpoolProgrammer";
+			};
+			name = Debug;
+		};
+		1A000112000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5QAGYV54MK;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.martinbogo.spoolprogrammer.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpoolProgrammer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SpoolProgrammer";
 			};
 			name = Release;
 		};
@@ -381,6 +487,15 @@
 			buildConfigurations = (
 				1A000026000000000000001 /* Debug */,
 				1A000027000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1A000106000000000000001 /* Build configuration list for PBXNativeTarget "ACE_RFID_iOSTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A000111000000000000001 /* Debug */,
+				1A000112000000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

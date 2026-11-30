@@ -12,8 +12,8 @@ HOW TO TEST:
 2. Select any filament profile from the dropdown (e.g., "Generic PLA")
 3. Choose a color using the RGB picker or presets
 4. Hold a blank NTAG213/215/216 tag near the top of the iPhone
-5. Tap "Write to Tag" - the app will write filament data to the tag
-6. Use "Read from Tag" to verify the written data
+5. Tap "Write" - the app will write filament data to the tag
+6. Use "Read" to verify the written data
 7. "Status" button shows tag memory layout and lock status
 8. "Format" clears the tag for reprogramming
 
@@ -23,6 +23,9 @@ IMPORTANT NOTES:
 - Some pre-programmed manufacturer tags may be write-protected (this is expected behavior and the app will display an appropriate error message)
 - Blank tags are recommended for testing
 - No account or login required
+
+CAMERA AND PHOTOS:
+The color picker can sample a filament color from a photo or the camera. The image is used on the device only and is not stored or sent anywhere.
 
 PRIVACY:
 No analytics, no tracking, no data collection. The app only interacts with NFC tags.
@@ -37,7 +40,7 @@ Thank you for your time!
 
 This app programs NTAG213/215/216 NFC tags for 3D printer filament spools. 
 
-TESTING: Requires physical NFC tags (NTAG213/215/216). Hold a blank tag near iPhone, select a profile, tap "Write to Tag". Use "Read from Tag" to verify.
+TESTING: Requires physical NFC tags (NTAG213/215/216). Hold a blank tag near iPhone, select a profile, tap "Write". Use "Read" to verify.
 
 NOTE: Pre-programmed manufacturer tags may be write-protected (expected). Blank tags recommended.
 

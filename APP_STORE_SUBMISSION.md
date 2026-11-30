@@ -344,8 +344,13 @@ grep -E "(MARKETING_VERSION|CURRENT_PROJECT_VERSION)" ACE_RFID_iOS.xcodeproj/pro
 - [x] Code complete
 - [x] Version set to 1.3.0 (build 4)
 - [x] Unit tests passing
+- [x] Committed and pushed
+- [x] Archived and uploaded to App Store Connect (2026-11-30)
+- [x] Screenshots replaced (`screenshots/`, with resized copies per App Store slot)
+- [x] Submitted for review (2026-11-30), set to manual release
 - [ ] Tested on a physical iPhone
-- [ ] Committed and pushed
-- [ ] Archived in Xcode
-- [ ] Uploaded to App Store Connect
-- [ ] Submitted for review
+- [ ] Released
+
+The build was submitted without a device test. Run the device checklist above on the TestFlight build before pressing Release.
+
+To archive and upload from the command line, pass an App Store Connect API key to `xcodebuild` with `-allowProvisioningUpdates -authenticationKeyPath -authenticationKeyID -authenticationKeyIssuerID`. The NFC entitlement must list only `TAG`; App Store Connect rejects `NDEF`.

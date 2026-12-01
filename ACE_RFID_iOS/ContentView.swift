@@ -216,7 +216,8 @@ struct ContentView: View {
                 guard let bytes = newBytes else { return }
                 guard let (format, tagData) = TagCodec.decode(bytes) else {
                     let blank = bytes.prefix(16).allSatisfy { $0 == 0 } || bytes.starts(with: [0x03, 0x00, 0xFE])
-                    nfcManager.setStatus(blank ? "Empty tag" : "Unknown tag format", blank ? .info : .error)
+                    nfcManager.setStatus(blank ? String(localized: "Empty tag") : String(localized: "Unknown tag format"),
+                                         blank ? .info : .error)
                     return
                 }
                 
@@ -412,7 +413,7 @@ struct FilamentSelectionCard: View {
             // Profile Picker
             Button(action: { showingPicker = true }) {
                 HStack {
-                    Text(selectedProfile?.displayName ?? "Select")
+                    (selectedProfile.map { Text(verbatim: $0.displayName) } ?? Text("Select"))
                         .foregroundColor(selectedProfile == nil ? .secondary : .primary)
                         .multilineTextAlignment(.leading)
                     Spacer()
@@ -622,15 +623,15 @@ struct SpoolConfigCard: View {
     private var formatNote: String? {
         switch selectedFormat {
         case .ace where !materialType.isAnycubicType:
-            return "Not an Anycubic material type. The slicer may refuse remote prints."
+            return String(localized: "Not an Anycubic material type. The slicer may refuse remote prints.")
         case .openSpool, .openTag3D:
-            return "Needs an NTAG215 or NTAG216 tag."
+            return String(localized: "Needs an NTAG215 or NTAG216 tag.")
         case .tigerTag where TigerTagCodec.ids(for: materialType.rawValue) == nil:
-            return "TigerTag has no code for \(materialType.rawValue)."
+            return String(localized: "TigerTag has no code for \(materialType.rawValue).")
         case .elegoo where ElegooCodec.ids(for: materialType.rawValue) == nil:
-            return "Elegoo has no code for \(materialType.rawValue)."
+            return String(localized: "Elegoo has no code for \(materialType.rawValue).")
         case .elegoo:
-            return "Reverse-engineered format. Only PLA is confirmed on a printer."
+            return String(localized: "Reverse-engineered format. Only PLA is confirmed on a printer.")
         default:
             return nil
         }
@@ -850,7 +851,7 @@ struct ActionButtonsCard: View {
             // Primary Action - Write
             Button(action: {
                 guard let profile = selectedProfile else {
-                    nfcManager.setStatus("Select a filament")
+                    nfcManager.setStatus(String(localized: "Select a filament"))
                     return
                 }
                 let tagData = RFIDTagData(
@@ -932,7 +933,7 @@ struct ActionButtonsCard: View {
 
 struct ActionButton: View {
     let icon: String
-    let title: String
+    let title: LocalizedStringKey
     let color: Color
     let disabled: Bool
     let action: () -> Void
@@ -960,7 +961,7 @@ struct ActionButton: View {
 
 struct DetailRow: View {
     let icon: String
-    let label: String
+    let label: LocalizedStringKey
     let value: String
     
     var body: some View {
@@ -979,7 +980,7 @@ struct DetailRow: View {
 
 struct TemperatureBadge: View {
     let icon: String
-    let label: String
+    let label: LocalizedStringKey
     let range: String
     
     var body: some View {
@@ -1010,7 +1011,7 @@ struct TemperatureBadge: View {
 /// A temperature that can be typed or stepped. Values are always Celsius,
 /// because that is what the tag stores.
 struct TemperatureRow: View {
-    let label: String
+    let label: LocalizedStringKey
     @Binding var value: Int
     let range: ClosedRange<Int>
     

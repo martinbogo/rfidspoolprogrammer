@@ -55,7 +55,7 @@ struct SettingsView: View {
                     
                     Picker("Temperature Unit", selection: $settings.temperatureUnit) {
                         ForEach(TemperatureUnit.allCases, id: \.self) { unit in
-                            Text(unit.rawValue).tag(unit)
+                            Text(LocalizedStringKey(unit.rawValue)).tag(unit)
                         }
                     }
                 }
@@ -116,9 +116,9 @@ struct SettingsView: View {
             .fileExporter(isPresented: $exporting, document: backup, contentType: .json,
                           defaultFilename: "SpoolProgrammer-Profiles") { result in
                 if case .failure = result {
-                    backupResult = "Export failed"
+                    backupResult = String(localized: "Export failed")
                 } else {
-                    backupResult = "Exported \(database.profiles.count)"
+                    backupResult = String(localized: "Exported \(database.profiles.count)")
                 }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
@@ -129,9 +129,9 @@ struct SettingsView: View {
                 }
                 do {
                     let added = try database.importProfiles(from: Data(contentsOf: url))
-                    backupResult = "Imported \(added)"
+                    backupResult = String(localized: "Imported \(added)")
                 } catch {
-                    backupResult = "Not a profile backup"
+                    backupResult = String(localized: "Not a profile backup")
                 }
             }
             .navigationTitle("Settings")

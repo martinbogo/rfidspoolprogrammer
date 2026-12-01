@@ -26,6 +26,8 @@
 		1A000207000000000000001 /* TagFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000208000000000000001 /* TagFormats.swift */; };
 		1A000209000000000000001 /* TigerTagTables.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000210000000000000001 /* TigerTagTables.swift */; };
 		1A000211000000000000001 /* FilamentLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000212000000000000001 /* FilamentLibrary.swift */; };
+		1A000301000000000000001 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 1A000302000000000000001 /* Localizable.xcstrings */; };
+		1A000303000000000000001 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 1A000304000000000000001 /* InfoPlist.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -52,6 +54,8 @@
 		1A000208000000000000001 /* TagFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagFormats.swift; sourceTree = "<group>"; };
 		1A000210000000000000001 /* TigerTagTables.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TigerTagTables.swift; sourceTree = "<group>"; };
 		1A000212000000000000001 /* FilamentLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilamentLibrary.swift; sourceTree = "<group>"; };
+		1A000302000000000000001 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		1A000304000000000000001 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -114,6 +118,8 @@
 				1A000202000000000000001 /* SpoolInventory.swift */,
 				1A000006000000000000001 /* Assets.xcassets */,
 				1A000032000000000000001 /* LaunchScreen.storyboard */,
+				1A000304000000000000001 /* InfoPlist.xcstrings */,
+				1A000302000000000000001 /* Localizable.xcstrings */,
 			);
 			path = ACE_RFID_iOS;
 			sourceTree = "<group>";
@@ -198,6 +204,11 @@
 			knownRegions = (
 				en,
 				Base,
+				de,
+				fr,
+				es,
+				it,
+				"zh-Hans",
 			);
 			mainGroup = 1A000017000000000000001;
 			productRefGroup = 1A000019000000000000001 /* Products */;
@@ -217,6 +228,8 @@
 			files = (
 				1A000005000000000000001 /* Assets.xcassets in Resources */,
 				1A000031000000000000001 /* LaunchScreen.storyboard in Resources */,
+				1A000303000000000000001 /* InfoPlist.xcstrings in Resources */,
+				1A000301000000000000001 /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -411,7 +424,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.martinbogo.spoolprogrammer;
 				PRODUCT_NAME = SpoolProgrammer;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -446,7 +459,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.3.1;
+				MARKETING_VERSION = 1.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.martinbogo.spoolprogrammer;
 				PRODUCT_NAME = SpoolProgrammer;
 				PROVISIONING_PROFILE_SPECIFIER = "";

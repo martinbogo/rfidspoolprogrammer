@@ -58,8 +58,8 @@ enum TagCodecError: LocalizedError, Equatable {
     
     var errorDescription: String? {
         switch self {
-        case .unsupported(let format): return "\(format.displayName) is not supported yet"
-        case .tooLarge(let needed, let available): return "Tag too small: needs \(needed) bytes, has \(available)"
+        case .unsupported(let format): return String(localized: "\(format.displayName) is not supported yet")
+        case .tooLarge(let needed, let available): return String(localized: "Tag too small: needs \(needed) bytes, has \(available)")
         case .invalid(let reason): return reason
         }
     }
@@ -245,7 +245,7 @@ enum OpenSpoolCodec {
         let record = NDEFRecord.mime(mimeType, payload: Array("{\(body)}".utf8))
         // The reference firmware only reads the one-byte TLV length form
         guard NDEF.encode([record]).count < 0xFF else {
-            throw TagCodecError.invalid("Brand or type too long for OpenSpool")
+            throw TagCodecError.invalid(String(localized: "Brand or type too long for OpenSpool"))
         }
         return NDEF.tagMemory(for: [record])
     }
@@ -394,7 +394,7 @@ enum TigerTagCodec {
     
     static func encode(_ data: RFIDTagData, now: Date = Date()) throws -> [UInt8] {
         guard let ids = ids(for: data.material) else {
-            throw TagCodecError.invalid("TigerTag has no material ID for \(data.material)")
+            throw TagCodecError.invalid(String(localized: "TigerTag has no material ID for \(data.material)"))
         }
         var b = [UInt8](repeating: 0, count: length)
         func put(_ bytes: [UInt8], at offset: Int) { b.replaceSubrange(offset..<offset + bytes.count, with: bytes) }
@@ -520,7 +520,7 @@ enum ElegooCodec {
     
     static func encode(_ data: RFIDTagData) throws -> [UInt8] {
         guard let ids = ids(for: data.material) else {
-            throw TagCodecError.invalid("Elegoo has no material code for \(data.material)")
+            throw TagCodecError.invalid(String(localized: "Elegoo has no material code for \(data.material)"))
         }
         let rgba = FormatHelpers.rgba(data.color)
         let t = data.temperatures

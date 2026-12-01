@@ -143,7 +143,7 @@ struct AboutView: View {
 
 struct InstructionRow: View {
     let number: String
-    let title: String
+    let title: LocalizedStringKey
     
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -169,7 +169,7 @@ struct InstructionRow: View {
 }
 
 struct LinkButton: View {
-    let title: String
+    let title: LocalizedStringKey
     let systemImage: String
     let url: String
     

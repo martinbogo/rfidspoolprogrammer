@@ -665,14 +665,14 @@ struct PresetColorButton: View {
                     )
                     .shadow(color: color.opacity(0.3), radius: 4, y: 2)
                 
-                Text(name)
+                Text(LocalizedStringKey(name))
                     .font(.caption2)
                     .foregroundColor(.primary)
                     .lineLimit(1)
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(name)
+        .accessibilityLabel(Text(LocalizedStringKey(name)))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

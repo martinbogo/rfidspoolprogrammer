@@ -235,6 +235,65 @@ final class ACE_RFID_iOSTests: XCTestCase {
         XCTAssertThrowsError(try source.importProfiles(from: Data("nope".utf8)))
     }
     
+    // MARK: - Spools
+    
+    private func temporaryFile() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("spools-\(UUID().uuidString).json")
+    }
+    
+    func testInventoryKeepsOneRecordPerTag() {
+        let url = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let inventory = SpoolInventory(fileURL: url)
+        let first = RFIDTagData(sku: "S-1", brand: "AC", material: "PLA", color: Color(red: 1, green: 0, blue: 0),
+                                temperatures: .defaultTemperatures(for: .pla), lengthMeters: 330)
+        
+        var record = inventory.record(first, uid: "04:AA", format: "ACE")
+        XCTAssertEqual(record.remainingGrams, 1000)
+        XCTAssertEqual(record.colorHex, "#FF0000")
+        record.location = "Shelf 2"
+        record.spoolmanID = "17"
+        inventory.update(record)
+        
+        // Rewriting the same tag refreshes the data and keeps what the owner entered
+        var second = first
+        second.material = "PETG"
+        second.lengthMeters = 165
+        inventory.record(second, uid: "04:AA", format: "ACE")
+        XCTAssertEqual(inventory.spools.count, 1)
+        XCTAssertEqual(inventory.spools[0].material, "PETG")
+        XCTAssertEqual(inventory.spools[0].remainingGrams, 500)
+        XCTAssertEqual(inventory.spools[0].location, "Shelf 2")
+        XCTAssertEqual(inventory.spools[0].spoolmanID, "17")
+        
+        inventory.record(first, uid: "04:BB", format: "ACE")
+        XCTAssertEqual(SpoolInventory(fileURL: url).spools.count, 2, "Spools persist")
+        
+        inventory.delete(inventory.spools[0])
+        XCTAssertEqual(inventory.spools.count, 1)
+    }
+    
+    func testSpoolRecordRoundTripsTagData() {
+        let data = RFIDTagData(sku: "S-9", brand: "Sunlu", material: "PLA+", color: Color(red: 0, green: 0.5, blue: 1),
+                               temperatures: .defaultTemperatures(for: .plaPlus), lengthMeters: 198)
+        let record = SpoolRecord(data: data, uid: "", format: "ACE")
+        XCTAssertEqual(record.tagData.toBytes(), data.toBytes())
+    }
+    
+    func testLabelQRPayload() {
+        let data = RFIDTagData(sku: "S-9", brand: "AC", material: "PLA", color: .blue,
+                               temperatures: .defaultTemperatures(for: .pla), lengthMeters: 330)
+        var record = SpoolRecord(data: data, uid: "", format: "ACE")
+        XCTAssertEqual(record.qrPayload, "S-9")
+        record.spoolmanID = "42"
+        XCTAssertEqual(record.qrPayload, "web+spoolman:s-42")
+        record.spoolmanID = "abc"
+        XCTAssertEqual(record.qrPayload, "S-9")
+        record.sku = ""
+        XCTAssertEqual(record.qrPayload, "Anycubic PLA")
+        XCTAssertNotNil(QRCode.image(for: record.qrPayload))
+    }
+    
     // MARK: - Tag types
     
     func testTagTypeFromVersionResponse() {

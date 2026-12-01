@@ -9,6 +9,9 @@ import SwiftUI
 
 struct TagDetailsView: View {
     let details: TagDetails
+    /// Adds this tag to Spools; nil hides the button
+    var onSave: (() -> Void)? = nil
+    @State private var saved = false
     @ObservedObject private var settings = AppSettings.shared
     @Environment(\.dismiss) var dismiss
     
@@ -81,6 +84,15 @@ struct TagDetailsView: View {
             .navigationTitle("Tag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if let onSave = onSave, details.data != nil {
+                        Button(saved ? "Saved" : "Save to Spools") {
+                            onSave()
+                            saved = true
+                        }
+                        .disabled(saved)
+                    }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("Done") {
                         dismiss()

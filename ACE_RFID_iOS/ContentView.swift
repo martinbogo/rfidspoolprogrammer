@@ -11,6 +11,7 @@ struct ContentView: View {
     @StateObject private var filamentDB = FilamentDatabase()
     @StateObject private var nfcManager = NFCManager()
     @StateObject private var settings = AppSettings.shared
+    @StateObject private var inventory = SpoolInventory()
     
     @State private var selectedProfile: FilamentProfile?
     @State private var selectedColor: Color = .blue
@@ -27,6 +28,7 @@ struct ContentView: View {
     @State private var showingLockStatus = false
     @State private var showingAbout = false
     @State private var showingSettings = false
+    @State private var showingSpools = false
     @State private var showingTagDetails = false
     @State private var currentTagDetails: TagDetails?
     
@@ -118,6 +120,13 @@ struct ContentView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 16) {
                         Button {
+                            showingSpools = true
+                        } label: {
+                            Image(systemName: "tray.full")
+                        }
+                        .accessibilityLabel("Spools")
+                        
+                        Button {
                             showingSettings = true
                         } label: {
                             Image(systemName: "gearshape")
@@ -161,8 +170,15 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingTagDetails) {
                 if let details = currentTagDetails {
-                    TagDetailsView(details: details)
+                    TagDetailsView(details: details, onSave: {
+                        if let data = details.data {
+                            inventory.record(data, uid: details.uid, format: "ACE")
+                        }
+                    })
                 }
+            }
+            .sheet(isPresented: $showingSpools) {
+                SpoolsView(inventory: inventory, onLoad: load)
             }
             .onChange(of: nfcManager.tagLockStatus) { _, status in
                 // Show the result once the scan has produced one, not before
@@ -183,20 +199,8 @@ struct ContentView: View {
                     return
                 }
                 
-                let match = tagData.resolveProfile(in: filamentDB)
-                withAnimation(.spring(response: 0.3)) {
-                    selectedProfile = match.profile
-                    selectedColor = tagData.color
-                    // A SKU that differs from the saved profile belongs to this spool
-                    spoolSKU = match.exactSKU ? "" : tagData.sku
-                    if let size = tagData.spoolSize {
-                        selectedSpoolSize = size
-                        customLength = nil
-                    } else {
-                        customLength = tagData.lengthMeters
-                    }
-                    nfcManager.lastReadData = tagData
-                }
+                load(tagData)
+                nfcManager.lastReadData = tagData
                 
                 // Show tag details
                 currentTagDetails = TagDetails(
@@ -209,12 +213,36 @@ struct ContentView: View {
                 showingTagDetails = true
             }
             .onChange(of: nfcManager.writeCount) { _, _ in
+                if settings.saveSpools, let written = nfcManager.lastWrittenData {
+                    inventory.record(written, uid: nfcManager.tagUID, format: "ACE")
+                }
                 // Batch writing: move a numbered SKU on to the next spool
                 if settings.incrementSKU, let next = RFIDTagData.nextSKU(after: spoolSKU) {
                     spoolSKU = next
                 }
             }
         }
+    }
+    
+    /// Puts tag contents on the main screen, ready to write
+    private func load(_ tagData: RFIDTagData) {
+        let match = tagData.resolveProfile(in: filamentDB)
+        withAnimation(.spring(response: 0.3)) {
+            selectedProfile = match.profile
+            selectedColor = tagData.color
+            // A SKU that differs from the saved profile belongs to this spool
+            spoolSKU = match.exactSKU ? "" : tagData.sku
+            if let size = tagData.spoolSize {
+                selectedSpoolSize = size
+                customLength = nil
+            } else {
+                customLength = tagData.lengthMeters
+            }
+        }
+    }
+    
+    private func load(_ spool: SpoolRecord) {
+        load(spool.tagData)
     }
     
     // MARK: - Reset to Defaults

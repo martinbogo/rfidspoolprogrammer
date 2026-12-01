@@ -59,6 +59,7 @@ struct SettingsView: View {
                     Toggle("Verify After Write", isOn: $settings.autoVerifyEnabled)
                     Toggle("Haptics", isOn: $settings.hapticFeedbackEnabled)
                     Toggle("Increment SKU After Write", isOn: $settings.incrementSKU)
+                    Toggle("Save Written Tags to Spools", isOn: $settings.saveSpools)
                 }
                 
                 // Profile backup

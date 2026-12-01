@@ -19,6 +19,7 @@ class AppSettings: ObservableObject {
         static let temperatureUnit = "temperatureUnit"
         static let showDebugInfo = "showDebugInfo"
         static let incrementSKU = "incrementSKU"
+        static let saveSpools = "saveSpools"
     }
     
     @Published var defaultSpoolSize: SpoolSize {
@@ -58,6 +59,13 @@ class AppSettings: ObservableObject {
         }
     }
     
+    /// Keep a record of every written tag in Spools
+    @Published var saveSpools: Bool {
+        didSet {
+            UserDefaults.standard.set(saveSpools, forKey: Keys.saveSpools)
+        }
+    }
+    
     init() {
         // Load saved settings or use defaults
         if let savedSize = UserDefaults.standard.string(forKey: Keys.defaultSpoolSize),
@@ -79,6 +87,7 @@ class AppSettings: ObservableObject {
         
         self.showDebugInfo = UserDefaults.standard.bool(forKey: Keys.showDebugInfo)
         self.incrementSKU = UserDefaults.standard.bool(forKey: Keys.incrementSKU)
+        self.saveSpools = UserDefaults.standard.object(forKey: Keys.saveSpools) as? Bool ?? true
     }
     
     func resetToDefaults() {
@@ -88,6 +97,7 @@ class AppSettings: ObservableObject {
         temperatureUnit = .celsius
         showDebugInfo = false
         incrementSKU = false
+        saveSpools = true
     }
 }
 

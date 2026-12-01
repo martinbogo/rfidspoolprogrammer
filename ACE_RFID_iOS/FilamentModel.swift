@@ -535,6 +535,21 @@ struct RFIDTagData {
 }
 
 extension Color {
+    /// Parses "#RRGGBB" or "RRGGBB"
+    init?(hexRGB: String) {
+        let digits = hexRGB.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "#", with: "")
+        guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        self.init(red: Double((value >> 16) & 0xFF) / 255.0,
+                  green: Double((value >> 8) & 0xFF) / 255.0,
+                  blue: Double(value & 0xFF) / 255.0)
+    }
+    
+    var alphaComponent: Double {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return Double(min(max(a, 0), 1))
+    }
+    
     /// "#RRGGBB", for labels and VoiceOver
     var hexRGB: String {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1

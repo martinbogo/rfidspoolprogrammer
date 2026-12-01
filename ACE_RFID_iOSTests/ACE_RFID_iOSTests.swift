@@ -358,6 +358,152 @@ final class ACE_RFID_iOSTests: XCTestCase {
         XCTAssertGreaterThan(needed ?? 0, 144)
     }
     
+    // MARK: - Other formats
+    
+    private func bytes(_ hex: String) -> [UInt8] {
+        hex.split(separator: " ").map { UInt8($0, radix: 16)! }
+    }
+    
+    private func sample(_ material: String, brand: String = "Sunlu", sku: String = "") -> RFIDTagData {
+        RFIDTagData(sku: sku, brand: brand, material: material, color: Color(red: 1, green: 0x37 / 255.0, blue: 0),
+                    temperatures: TemperatureSettings(extruderMin: 210, extruderMax: 240, bedMin: 50, bedMax: 60),
+                    lengthMeters: 330)
+    }
+    
+    /// The README example record, framed as the OpenSpool firmware writes it
+    func testOpenSpoolReadsReadmeExample() throws {
+        let json = #"{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FFAABB","brand":"Generic","min_temp":"220","max_temp":"240"}"#
+        let memory = [0x03, 0x91, 0xD2, 0x10, 0x7E] + Array("application/json".utf8) + Array(json.utf8) + [0xFE]
+        XCTAssertEqual(memory.count, 148)
+        let decoded = try XCTUnwrap(TagCodec.decode(memory))
+        XCTAssertEqual(decoded.format, .openSpool)
+        XCTAssertEqual(decoded.data.material, "PLA")
+        XCTAssertEqual(decoded.data.brand, "Generic")
+        XCTAssertEqual(decoded.data.color.hexRGB, "#FFAABB")
+        XCTAssertEqual(decoded.data.temperatures.extruderMin, 220)
+        XCTAssertEqual(decoded.data.temperatures.extruderMax, 240)
+    }
+    
+    func testOpenSpoolWritesReadmeLayout() throws {
+        let memory = try TagCodec.encode(sample("PLA", brand: "AC"), as: .openSpool)
+        XCTAssertEqual(Array(memory.prefix(1)), [0x03])
+        XCTAssertLessThan(memory[1], 0xFF, "The firmware only reads the one-byte TLV length")
+        let record = try XCTUnwrap(NDEF.records(inTagMemory: memory).first)
+        XCTAssertEqual(record.mimeType, "application/json")
+        XCTAssertEqual(String(decoding: record.payload, as: UTF8.self),
+                       #"{"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"FF3700","brand":"Anycubic","min_temp":"210","max_temp":"240"}"#)
+        XCTAssertEqual(TagCodec.decode(memory)?.format, .openSpool)
+    }
+    
+    /// The constructed example in the spec notes, built from spec.json values
+    func testOpenTag3DLayout() throws {
+        var data = sample("PLA", brand: "Example Brand")
+        data.color = Color(red: 1, green: 166 / 255.0, blue: 77 / 255.0)
+        data.temperatures = TemperatureSettings(extruderMin: 210, extruderMax: 210, bedMin: 60, bedMax: 60)
+        let memory = try TagCodec.encode(data, as: .openTag3D)
+        XCTAssertEqual(Array(memory.prefix(5)), [0x03, 0xF8, 0xD2, 0x15, 0xE0])
+        let p = try XCTUnwrap(NDEF.records(inTagMemory: memory).first?.payload)
+        XCTAssertEqual(p.count, 224)
+        XCTAssertEqual(Array(p[0x00..<0x02]), [0x07, 0xD4])
+        XCTAssertEqual(Array(p[0x02..<0x07]), bytes("50 4C 41 00 00"))
+        XCTAssertEqual(Array(p[0x0C..<0x1C]), bytes("45 78 61 6D 70 6C 65 20 42 72 61 6E 64 00 00 00"))
+        XCTAssertEqual(Array(p[0x3C..<0x40]), bytes("FF A6 4D FF"))
+        XCTAssertEqual(Array(p[0x8C..<0x8E]), bytes("06 D6"))
+        XCTAssertEqual(p[0x90], 0x2A)
+        XCTAssertEqual(p[0x93], 0x00)
+        XCTAssertEqual(p[0x94], 0x0C)
+        XCTAssertEqual(Array(p[0x9C..<0xA0]), bytes("04 D8 03 E8"))
+    }
+    
+    func testOpenTag3DRoundTrip() throws {
+        for material in ["PLA+", "PLA Silk", "PETG-CF", "PLA High Speed", "PLA Galaxy", "TPU"] {
+            let data = sample(material, sku: "S-12")
+            let decoded = try XCTUnwrap(TagCodec.decode(TagCodec.encode(data, as: .openTag3D)))
+            XCTAssertEqual(decoded.format, .openTag3D)
+            XCTAssertEqual(decoded.data.material, material)
+            XCTAssertEqual(decoded.data.brand, "Sunlu")
+            XCTAssertEqual(decoded.data.sku, "S-12")
+            XCTAssertEqual(decoded.data.temperatures, data.temperatures)
+            XCTAssertEqual(decoded.data.lengthMeters, 330)
+        }
+    }
+    
+    func testOpenTag3DRejectsNewerMajorVersion() {
+        var p = [UInt8](repeating: 0, count: 224)
+        p[0] = 0x0B; p[1] = 0xB8   // 3000
+        XCTAssertNil(OpenTag3DCodec.decode([NDEFRecord.mime("application/opentag3d", payload: p)]))
+    }
+    
+    /// README section 4 field values at the normative offsets
+    func testTigerTagReadsReadmeExample() throws {
+        var b = [UInt8](repeating: 0, count: 144)
+        b.replaceSubrange(0..<24, with: bytes("5B F5 92 64 FF FF FF FF 95 4B 68 00 8E 38 4D F9 FF 00 00 FF 00 03 E8 15"))
+        b.replaceSubrange(24..<36, with: bytes("00 C3 00 E6 32 05 32 3C 2F 7A 0A 5C"))
+        b.replaceSubrange(44..<46, with: bytes("00 E6"))
+        b.replaceSubrange(48..<59, with: Array("Starter Red".utf8))
+        b.replaceSubrange(76..<79, with: bytes("00 03 E8"))
+        let decoded = try XCTUnwrap(TagCodec.decode(b))
+        XCTAssertEqual(decoded.format, .tigerTag)
+        XCTAssertEqual(decoded.data.material, "PLA")
+        XCTAssertEqual(decoded.data.brand, "Rosa3D")
+        XCTAssertEqual(decoded.data.color.hexRGB, "#FF0000")
+        XCTAssertEqual(decoded.data.temperatures, TemperatureSettings(extruderMin: 195, extruderMax: 230, bedMin: 50, bedMax: 60))
+        XCTAssertEqual(decoded.data.lengthMeters, 330)
+    }
+    
+    func testTigerTagWritesUnsignedStandardTag() throws {
+        let b = try TigerTagCodec.encode(sample("PLA Matte", brand: "AC", sku: "S-7"), now: Date(timeIntervalSince1970: 946_684_800 + 100))
+        XCTAssertEqual(b.count, 144)
+        XCTAssertEqual(Array(b[0..<8]), bytes("5B F5 92 64 FF FF FF FF"))
+        XCTAssertEqual(Array(b[8..<10]), bytes("95 4B"), "PLA")
+        XCTAssertEqual(b[10], 247, "Matt aspect")
+        XCTAssertEqual(Array(b[12..<14]), bytes("8E 38"), "filament, 1.75 mm")
+        XCTAssertEqual(FormatHelpers.readUInt(b, 14, 2), 15962, "Anycubic")
+        XCTAssertEqual(Array(b[20..<24]), bytes("00 03 E8 15"), "1000 g")
+        XCTAssertEqual(FormatHelpers.readUInt(b, 32, 4), 100)
+        XCTAssertTrue(b[80..<144].allSatisfy { $0 == 0 }, "Signature area empty")
+        let decoded = try XCTUnwrap(TagCodec.decode(b))
+        XCTAssertEqual(decoded.data.material, "PLA Matte")
+        XCTAssertEqual(decoded.data.brand, "Anycubic")
+        XCTAssertEqual(decoded.data.sku, "S-7")
+        XCTAssertThrowsError(try TigerTagCodec.encode(sample("Unobtainium")))
+    }
+    
+    /// The README's PLA-CF example, pages 16 to 24
+    func testElegooMatchesReadmeExample() throws {
+        let b = try TagCodec.encode(sample("PLA-CF"), as: .elegoo)
+        XCTAssertEqual(b.count, 84)
+        XCTAssertTrue(b[0..<48].allSatisfy { $0 == 0 })
+        XCTAssertEqual(Array(b[48..<84]), bytes("36 EE EE EE EE 00 00 00 00 80 76 65 00 04 00 00 FF 37 00 FF 00 D2 00 F0 00 00 00 00 00 AF 03 E8 00 36 C8 00"))
+    }
+    
+    /// Pages 4 to 24 of the real Elegoo spool dump
+    func testElegooReadsRealSpool() throws {
+        let dump = bytes("01 03 A0 0C 34 03 0F D1 01 0B 55 02 65 6C 65 67 6F 6F 2E 63 6F 6D FE 00") +
+            [UInt8](repeating: 0, count: 24) +
+            bytes("36 EE EE EE EE 00 00 00 00 80 76 65 00 00 00 00 00 00 00 FF 00 BE 00 E6 00 00 00 00 00 AF 03 E8 00 36 C8 00")
+        let decoded = try XCTUnwrap(TagCodec.decode(dump))
+        XCTAssertEqual(decoded.format, .elegoo, "The factory URI record must not hide the Elegoo data")
+        XCTAssertEqual(decoded.data.material, "PLA")
+        XCTAssertEqual(decoded.data.color.hexRGB, "#000000")
+        XCTAssertEqual(decoded.data.temperatures.extruderMin, 190)
+        XCTAssertEqual(decoded.data.temperatures.extruderMax, 230)
+        XCTAssertEqual(decoded.data.lengthMeters, 330)
+        XCTAssertEqual(ElegooCodec.decodeMaterial(ArraySlice(bytes("80 69 84 71"))), "PETG")
+    }
+    
+    func testEveryFormatRoundTripsCommonMaterials() throws {
+        for format in TagFormat.allCases {
+            for material in ["PLA", "PETG", "ABS", "TPU"] {
+                let memory = try TagCodec.encode(sample(material), as: format)
+                let decoded = try XCTUnwrap(TagCodec.decode(memory), "\(format) \(material)")
+                XCTAssertEqual(decoded.format, format)
+                XCTAssertEqual(FilamentType(decoded.data.material).rawValue.hasPrefix(material), true, "\(format) \(material)")
+                XCTAssertEqual(decoded.data.color.hexRGB, "#FF3700", "\(format)")
+            }
+        }
+    }
+    
     // MARK: - Tag types
     
     func testTagTypeFromVersionResponse() {

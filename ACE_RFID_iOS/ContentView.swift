@@ -591,6 +591,24 @@ struct SpoolConfigCard: View {
         return SpoolSize.grams(forLength: length)
     }
     
+    /// A caution about the chosen format, when there is one
+    private var formatNote: String? {
+        switch selectedFormat {
+        case .ace where !materialType.isAnycubicType:
+            return "Not an Anycubic material type. The slicer may refuse remote prints."
+        case .openSpool, .openTag3D:
+            return "Needs an NTAG215 or NTAG216 tag."
+        case .tigerTag where TigerTagCodec.ids(for: materialType.rawValue) == nil:
+            return "TigerTag has no code for \(materialType.rawValue)."
+        case .elegoo where ElegooCodec.ids(for: materialType.rawValue) == nil:
+            return "Elegoo has no code for \(materialType.rawValue)."
+        case .elegoo:
+            return "Reverse-engineered format. Only PLA is confirmed on a printer."
+        default:
+            return nil
+        }
+    }
+    
     private var amountLabel: String {
         if let length = customLength {
             return "\(grams(for: length)) g"
@@ -719,9 +737,8 @@ struct SpoolConfigCard: View {
                     .foregroundColor(.secondary)
             }
             
-            if selectedFormat == .ace && !materialType.isAnycubicType {
-                Label("Not an Anycubic material type. The slicer may refuse remote prints.",
-                      systemImage: "exclamationmark.triangle.fill")
+            if let note = formatNote {
+                Label(note, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundColor(.orange)
             }

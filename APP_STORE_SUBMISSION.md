@@ -51,9 +51,13 @@ NFC cannot be tested in the simulator. Check these on a phone:
 - **Copyright:** 2026 Martin Bogomolni.
 - **Age rating:** Apple's updated questionnaire answered; still 4+.
 
-## Next Release: 1.4.0 (build 5)
+## Next Release: 1.4.0 (build 6)
 
 Not submitted. 1.3.0 (build 4) must clear review first, or be withdrawn and replaced.
+
+Build 5 was uploaded to TestFlight but shows the app in a translation instead of English on English-language phones (the Info.plist had no development region). Build 6 fixes it; do not ship build 5.
+
+**iPhone Duo screenshots** are in `screenshots/duo/` at the simulator's native sizes: outer screen 1398 x 2034 (`01_outer_main`, `02_outer_picker`), inner screen 2853 x 2007 (`03_inner_main`, `04_inner_formats`). They go in the "iPhone Duo" slot of the version's App Previews and Screenshots. The slot's accepted sizes were not visible while 1.3.0 was locked for review, so check them when uploading. The layout was checked on the iPhone Duo simulator closed, half open and open.
 
 App Store Connect changes it will need:
 - **Privacy label**: still "Data Not Collected". The library downloads public data and sends nothing about the user, which Apple does not count as collection. The privacy policy now describes the requests.

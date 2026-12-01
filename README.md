@@ -15,6 +15,7 @@ An iOS application for programming RFID tags (NTAG213/215/216) for Anycubic 3D p
 - **Reliable writes**: verified in the same scan, with automatic retry if the connection drops
 - **Tag status**: lock bits, password settings and an optional memory dump; default passwords are tried automatically
 - **Languages**: English, German, French, Spanish, Italian and Simplified Chinese
+- **iPhone Duo**: one column on the outer screen, Filament and Spool side by side on the inner screen
 
 ## Requirements
 

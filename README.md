@@ -13,6 +13,7 @@ An iOS application for programming RFID tags (NTAG213/215/216) for Anycubic 3D p
 - **Color**: presets, RGB sliders, hex entry, or pick from a photo
 - **Tag status**: lock bits, password settings and an optional memory dump
 - **Password-protected tags**: the default passwords are tried automatically
+- **Reliable writes**: verified in the same scan, with automatic retry if the connection drops
 
 ## Requirements
 
@@ -24,28 +25,13 @@ An iOS application for programming RFID tags (NTAG213/215/216) for Anycubic 3D p
 
 This iOS app is based on the [ACE-RFID](https://github.com/DnG-Crafts/ACE-RFID) project by DnG-Crafts, which provides Android and Windows applications for the same purpose.
 
-## Installation
+## Building from Source
 
-### Using Xcode
+1. Open `ACE_RFID_iOS.xcodeproj` in Xcode (the app itself is named **Spool Programmer**)
+2. Select the `ACE_RFID_iOS` target and set your own development team and bundle identifier under Signing & Capabilities
+3. Connect an iPhone and run. NFC does not work in the simulator.
 
-1. Open `ACE_RFID_iOS.xcodeproj` in Xcode (technical project name)
-   - The app displays as **"Spool Programmer"** to users
-2. Connect your iPhone
-3. Select your development team in the project settings
-4. Build and run on your device (NFC does not work in the simulator)
-
-### Important Setup Steps
-
-1. **Enable NFC Capability**:
-   - Select the project in Xcode
-   - Go to "Signing & Capabilities"
-   - Click "+ Capability" and add "Near Field Communication Tag Reading"
-
-2. **Update Bundle Identifier**:
-   - Change the bundle identifier from `com.yourcompany.ACE-RFID-iOS` to your own
-
-3. **Configure Code Signing**:
-   - Select your development team in the project settings
+The NFC Tag Reading capability is already configured. The entitlement lists only the `TAG` format; App Store Connect rejects builds that also list `NDEF`.
 
 ## Usage
 
@@ -82,45 +68,75 @@ Settings > Profiles > **Export** saves all profiles as a JSON file. **Import** a
 
 ## Tag Format
 
-The app uses the same tag format as the original ACE-RFID project:
+The app uses the same tag format as the original ACE-RFID project. Offsets are NTAG pages (4 bytes each):
 
-- **Pages 4**: Magic bytes (0x7B, 0x00, 0x65, 0x00)
+- **Page 4**: Magic bytes (0x7B, 0x00, 0x65, 0x00)
 - **Pages 5-9**: SKU (20 bytes)
 - **Pages 10-14**: Brand (20 bytes)
-- **Pages 15-19**: Material Type (20 bytes)
-- **Page 20**: Color (ABGR format, 4 bytes)
-- **Page 24**: Extruder temperature (min/max, 4 bytes)
-- **Page 29**: Bed temperature (min/max, 4 bytes)
-- **Page 30**: Filament parameters (diameter/length, 4 bytes)
+- **Pages 15-19**: Material type (20 bytes)
+- **Page 20**: Color (ABGR, 4 bytes)
+- **Page 24**: Extruder temperature (min/max, little-endian)
+- **Page 29**: Bed temperature (min/max, little-endian)
+- **Page 30**: Diameter in 0.01 mm, then length in metres
 - **Page 31**: Constant 1000 (0xE8, 0x03, 0x00, 0x00)
+
+Pages 4 through 31 are written on every write; unused pages are zeroed.
+
+Conventions shared with the Android app:
+
+- The brand "Anycubic" is stored as `AC`. The app shows it as "Anycubic".
+- PLA+ is stored as `PLA+`. Tags from versions before 1.3.0 say `PLA Plus` and are still read correctly.
+- Black is stored as 1,1,1 because the printer treats 0,0,0 as transparent.
+- Filament amount is a length: 330 m per kg, so 1 kg is 330, 600 g is 198, 250 g is 82.
+- Text is UTF-8, cut at 20 bytes on a character boundary.
+- Material names the app does not know are kept as they are.
 
 ## Technical Details
 
-### Architecture
-
-- **SwiftUI**: Modern declarative UI framework
-- **Core NFC**: Native iOS NFC tag reading/writing
-- **MVVM Pattern**: Clean separation of concerns
-- **ObservableObject**: Reactive data management
-
 ### Key Files
 
-- `ContentView.swift`: Main UI and coordination
-- `NFCManager.swift`: NFC tag reading/writing logic
-- `FilamentModel.swift`: Data models and database management
-- `ColorPickerView.swift`: Advanced color picker interface
+- `ContentView.swift`: main screen, filament add and edit forms, status sheet
+- `NFCManager.swift`: NFC sessions, read, write, verify, format, status, retries
+- `FilamentModel.swift`: materials, profiles, storage, and the tag encoder and decoder
+- `ColorPickerView.swift`: color picker and photo sampling
+- `SettingsModel.swift`, `SettingsView.swift`: preferences and profile backup
+- `TagDetailsModel.swift`, `TagDetailsView.swift`: the sheet shown after a read
+- `ACE_RFID_iOSTests/`: unit tests for the tag format, naming and profile storage
 
-### NFC Tag Commands
+`ContentView_Old.swift` and `ColorPickerView_Old.swift` are not part of the build.
 
-The app uses standard MIFARE commands:
-- **READ (0x30)**: Read 4 pages (16 bytes) at once
-- **WRITE (0xA2)**: Write 1 page (4 bytes) at a time
+### NFC Commands
+
+- **READ (0x30)**: reads 4 pages (16 bytes)
+- **WRITE (0xA2)**: writes 1 page (4 bytes)
+- **GET_VERSION (0x60)**: identifies NTAG213, 215 or 216, which decides where the lock and password pages are
+- **PWD_AUTH (0x1B)**: tries the default passwords FFFFFFFF and 00000000 on a protected tag
+
+Configuration pages by tag type:
+
+| Tag | User memory | Dynamic lock page | Config page (AUTH0) |
+|---|---|---|---|
+| NTAG213 | 144 bytes | 40 | 41 |
+| NTAG215 | 504 bytes | 130 | 131 |
+| NTAG216 | 888 bytes | 226 | 227 |
+
+### Write Flow
+
+1. Write pages 4 through 31.
+2. If a page fails, poll for the tag again and restart, up to twice.
+3. If it still fails, identify the tag and read its lock and password settings. A tag protected with a default password is unlocked and written again.
+4. Read the pages back in the same session and compare (unless Verify After Write is off).
+
+If iOS ends the session unexpectedly, the app reopens it once.
 
 ## Known Limitations
 
-- NFC only works on physical devices, not in the simulator
-- Writing can be slower than Android due to iOS NFC session restrictions
-- Some tags may require formatting before first use
+- NFC only works on a physical iPhone, not in the simulator
+- Tags with a non-default password cannot be written
+- Bambu Lab tags are encrypted and are not supported
+- Only the ACE-RFID format is supported
+- Filament diameter is fixed at 1.75 mm
+- The app cannot launch automatically when a tag is detected; iOS only does that for NDEF tags
 
 ## Troubleshooting
 
@@ -145,9 +161,15 @@ Run the unit tests:
 xcodebuild test -project ACE_RFID_iOS.xcodeproj -scheme ACE_RFID_iOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 ```
 
+## Version History
+
+- **1.3.0**: NFC retries and in-session verify, correct handling of NTAG213/215/216, default passwords, tags identical to the Android app (`AC`, `PLA+`), 13 more Anycubic materials, 600 g spools, per-spool SKU, custom amount in grams, profile export and import, color from a photo, memory dump, shorter text throughout, unit tests. Includes the iOS 26 scanning fixes from 1.2.0, which was never released.
+- **1.1.0**: Settings screen and tag details
+- **1.0**: Initial release
+
 ## Contributing
 
-Feel free to submit issues and pull requests to improve the app!
+Issues and pull requests are welcome.
 
 ## Support This Project
 

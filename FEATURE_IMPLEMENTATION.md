@@ -1,160 +1,54 @@
-# Feature Implementation Progress
+# Feature Status
 
-## ✅ COMPLETED AND INTEGRATED
+Current as of version 1.3.0 (build 4).
 
-### 1. Settings Screen (Feature #4) - DONE ✅
-**Status:** Fully integrated, builds successfully, ready for device testing
+## Shipped
 
-- ✅ SettingsModel.swift created with UserDefaults persistence
-- ✅ SettingsView.swift created with List-based UI
-- ✅ Added to Xcode project target
-- ✅ Integrated into ContentView with gear icon toolbar button
-- ✅ NFCManager updated to respect all settings
-- ✅ Build successful (no errors)
+### Tags
+- Read, write and format NTAG213, NTAG215 and NTAG216
+- Write verified in the same NFC session
+- Automatic retry: the tag is polled for again up to twice, and a session iOS drops is reopened once
+- Tag type identified with GET_VERSION; lock and password pages chosen per type
+- Default passwords (FFFFFFFF, 00000000) tried on protected tags; Format removes the password
+- Status: static locks, dynamic locks, password settings, optional memory dump of every page
 
-**Settings Available:**
-- Default spool size (all sizes from 0.25kg to 5kg)
-- Temperature unit (Celsius/Fahrenheit conversion)
-- Auto-verify after write (enabled by default)
-- Haptic feedback (enabled by default)
-- Debug information toggle
-- Reset all settings to defaults
-- App version and build number display
+### Filament data
+- Tags byte-identical to the ACE-RFID Android app: brand `AC`, material `PLA+`, its SKUs and temperatures
+- 18 Anycubic presets and 12 generic profiles on a fresh install; all editable and deletable
+- 37 material types; unknown names read from a tag are preserved
+- Spool sizes 0.25, 0.5, 0.6, 0.75, 1, 2, 3 and 5 kg, or a custom amount in grams
+- SKU for a single spool, without changing the saved profile
+- Profile export and import as JSON
 
-### 2. Tag Details Display (Feature #9) - DONE ✅
-**Status:** Fully integrated, builds successfully, ready for device testing
+### Interface
+- Color from presets, RGB sliders, hex, a photo, or the camera
+- Settings: default size, temperature unit, verify after write, haptics, memory dump
+- Tag details sheet after a read
+- Confirmation before deleting a profile or formatting a tag
 
-- ✅ TagDetailsModel.swift created with memory calculations
-- ✅ TagDetailsView.swift created with beautiful gradient UI
-- ✅ Added to Xcode project target
-- ✅ Integrated into ContentView
-- ✅ Automatically shows after successful tag read
-- ✅ Build successful (no errors)
+### Project
+- Unit test target `ACE_RFID_iOSTests` (20 tests)
 
-**Features:**
-- Tag UID display in monospaced font
-- Tag type identification (NTAG213/215/216)
-- Memory usage with color-coded progress bar:
-  - 🟢 Green: <70% used
-  - 🟠 Orange: 70-90% used
-  - 🔴 Red: >90% used
-- Filament profile information
-- Relative time formatting ("just now", "2 minutes ago")
-- Beautiful gradient icon (60pt SF Symbol)
-- Sheet presentation with Done button
+## Upgrades from earlier versions
 
-### 3. Settings Integration in NFCManager - DONE ✅
-**Changes made:**
-- ✅ `playSuccessHaptic()` checks `AppSettings.shared.hapticFeedbackEnabled`
-- ✅ `playErrorHaptic()` checks `AppSettings.shared.hapticFeedbackEnabled`
-- ✅ `playDetectionHaptic()` checks `AppSettings.shared.hapticFeedbackEnabled`
-- ✅ `performWrite()` checks `AppSettings.shared.autoVerifyEnabled` before starting verify session
-- ✅ Write completes with success message when auto-verify is disabled
+- Saved profiles are kept. A stored type of `PLA Plus` is read as `PLA+`.
+- The 13 Anycubic materials added in 1.3.0 are appended once. Profiles a user deleted are not brought back.
+- Tags written by earlier versions (`Anycubic`, `PLA Plus`) are read correctly and matched to the same profiles.
 
-### 4. ContentView Integration - DONE ✅
-**Changes made:**
-- ✅ Added `@StateObject private var settings = AppSettings.shared`
-- ✅ Added `@State private var showingSettings = false`
-- ✅ Added `@State private var showingTagDetails = false`
-- ✅ Added `@State private var currentTagDetails: TagDetails?`
-- ✅ Added Settings button (gear icon) to toolbar
-- ✅ Added `.sheet(isPresented: $showingSettings) { SettingsView(settings: settings) }`
-- ✅ Added `.sheet(isPresented: $showingTagDetails) { TagDetailsView(details: currentTagDetails) }`
-- ✅ Updated `resetToDefaults()` to use `settings.defaultSpoolSize`
-- ✅ Updated `onChange(of: nfcManager.lastReadBytes)` to create and show TagDetails
+## Not done
 
-## ⏳ REMAINING WORK
+- **VoiceOver labels**: only a few controls are labelled. See `ACCESSIBILITY_ENHANCEMENTS.md`.
+- **Temperature warnings** for values outside a material's usual range.
+- **Widget**. The 1.1.0 App Store text mentioned one; it was never built.
+- **Other tag formats** such as OpenTag3D (issue #13).
+- **Ultralight C tags**.
+- **Non-default passwords**.
+- **Filament diameter** other than 1.75 mm.
 
-### 5. VoiceOver Accessibility Labels (Feature #3) - TODO
-**Status:** Documentation complete, implementation pending
+## Not possible on iOS
 
-See `INTEGRATION_GUIDE.md` for detailed VoiceOver label examples for:
-- Action buttons (Read, Write, Format, Status)
-- Color picker
-- Spool size picker
-- Filament profile picker
-- Tag status information
+- Reading a tag automatically, or launching the app, when a tag is detected. iOS background tag reading only works for NDEF tags, and ACE tags are not NDEF.
 
-**Implementation:**
-- Add `.accessibilityLabel()` to all interactive elements
-- Add `.accessibilityHint()` for non-obvious actions
-- Add `.accessibilityValue()` for state information
-- Test with VoiceOver enabled on device
+## Unverified on hardware
 
-### 6. Temperature Warnings - TODO
-**Status:** Helper function designed, implementation pending
-
-Add to temperature display sections:
-```swift
-func temperatureWarning(for profile: FilamentProfile) -> String? {
-    let typical = TemperatureSettings.defaultTemperatures(for: profile.type)
-    // Check if temps are outside typical range
-    // Return warning string if needed
-}
-```
-
-Show warning with:
-- Yellow triangle icon (⚠️)
-- "Temperature outside typical range for [filament type]"
-- Only show if user has modified temps significantly
-
-### 7. Widget Support (Feature #10) - DEFERRED
-**Status:** Future version, requires new Xcode target
-
-Will require:
-- New Widget Extension target in Xcode
-- App Groups for shared data
-- WidgetKit TimelineProvider implementation
-- Widget views (small, medium, large)
-- Deep linking back to app
-- Separate implementation effort
-
-Deferred to version 1.0.3 or later.
-
-## 📋 NEXT STEPS
-
-**Ready for Device Testing:**
-1. ✅ Build succeeded with no errors
-2. ✅ All files added to Xcode project
-3. ✅ Settings fully integrated
-4. ✅ Tag details fully integrated
-5. ⏳ Test on physical iPhone with NFC
-6. ⏳ Verify settings persistence
-7. ⏳ Test tag details display
-8. ⏳ Test haptic feedback toggle
-9. ⏳ Test auto-verify toggle
-
-**Optional Enhancements:**
-- Add VoiceOver labels (Feature #3)
-- Add temperature warnings
-- Full accessibility audit
-
-**Future Version:**
-- Widget support (requires new target)
-
-## 🎯 IMPLEMENTATION SUMMARY
-
-**Completed (3 of 4 requested features):**
-- ✅ Feature 4: Settings Screen
-- ✅ Feature 9: Tag Details Display
-- ✅ Integration: NFCManager respects settings
-
-**Pending:**
-- ⏳ Feature 3: VoiceOver Labels (optional enhancement)
-- ⏳ Feature 10: Widget (deferred to future version)
-
-**Build Status:** ✅ BUILD SUCCEEDED
-**Ready for Testing:** Yes - on physical device with NFC
-- Requires WidgetKit, App Groups, shared data storage
-
-## Files Created
-- SettingsModel.swift
-- SettingsView.swift
-- TagDetailsModel.swift
-- TagDetailsView.swift
-
-## Files Need Updates
-- ContentView.swift (add settings integration, VoiceOver labels, tag details)
-- NFCManager.swift (respect settings, create TagDetails)
-- SpoolConfigCard or temperature display (add warnings)
-- project.pbxproj (add new files to build)
+Version 1.3.0 was submitted without a test on a physical iPhone. Until that is done, treat these as untested: retries, in-session verify, tag type detection, password unlock, format, memory dump, and how the ACE displays `PLA+`, `AC` and a custom amount. The checklist is in `APP_STORE_SUBMISSION.md`.

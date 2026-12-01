@@ -1,53 +1,39 @@
-APP REVIEW INFORMATION - NOTES FOR REVIEWERS
+APP REVIEW NOTES
 
-=== NOTES (Recommended) ===
-
-Thank you for reviewing Spool Programmer!
-
-TESTING REQUIREMENTS:
-This app requires physical NTAG213, NTAG215, or NTAG216 NFC tags for full functionality testing. These are inexpensive tags available from most electronics suppliers.
-
-HOW TO TEST:
-1. Launch the app on an iPhone with NFC capability (iPhone 7 or later)
-2. Select any filament profile from the dropdown (e.g., "Generic PLA")
-3. Choose a color using the RGB picker or presets
-4. Hold a blank NTAG213/215/216 tag near the top of the iPhone
-5. Tap "Write" - the app will write filament data to the tag
-6. Use "Read" to verify the written data
-7. "Status" button shows tag memory layout and lock status
-8. "Format" clears the tag for reprogramming
-
-IMPORTANT NOTES:
-- The app does NOT collect, store, or transmit any user data
-- All NFC operations are local to the device
-- Some pre-programmed manufacturer tags may be write-protected (this is expected behavior and the app will display an appropriate error message)
-- Blank tags are recommended for testing
-- No account or login required
-
-CAMERA AND PHOTOS:
-The color picker can sample a filament color from a photo or the camera. The image is used on the device only and is not stored or sent anywhere.
-
-PRIVACY:
-No analytics, no tracking, no data collection. The app only interacts with NFC tags.
-
-If you need blank NTAG213/215/216 tags for testing, I'm happy to mail some to Apple's review facility. Please let me know.
-
-Thank you for your time!
+These are the notes submitted with version 1.3.0 on 2026-11-30.
 
 ==========
 
-=== ALTERNATIVE SHORTER VERSION ===
+Thank you for reviewing Spool Programmer 1.3.0.
 
-This app programs NTAG213/215/216 NFC tags for 3D printer filament spools. 
+WHAT CHANGED
+More reliable NFC writing, a SKU and filament amount for a single spool, profile export and import, and picking a color from a photo.
 
-TESTING: Requires physical NFC tags (NTAG213/215/216). Hold a blank tag near iPhone, select a profile, tap "Write". Use "Read" to verify.
+CAMERA AND PHOTOS
+The color picker can sample a filament color from a photo or the camera (Color > Photo or Camera). The image is used on the device only and is never stored or sent.
 
-NOTE: Pre-programmed manufacturer tags may be write-protected (expected). Blank tags recommended.
+TESTING WITHOUT NFC TAGS
+Every screen works without a tag:
+1. Tap Select and choose a filament
+2. Set the color and amount
+3. Open Settings (gear) and About (i)
+4. Write, Read, Status and Format open the NFC scan sheet
 
-PRIVACY: No data collection, no tracking, all operations local to device.
+TESTING WITH NFC TAGS (optional)
+Needs a blank NTAG213, NTAG215 or NTAG216 tag:
+1. Select a filament and tap Write
+2. Hold the top of the iPhone on the tag
+3. Tap Read to load the data back
+4. Status shows lock and password state; Format erases the tag
 
-Happy to provide test tags if needed. Thank you!
+PRIVACY
+No account or login. No analytics or tracking. No data is collected or leaves the device.
 
 ==========
 
-Choose whichever length feels appropriate. The longer version provides more context and shows you've thought through the reviewer's experience. The shorter version hits the key points efficiently.
+FOR NEXT TIME
+
+- Update the version number and the WHAT CHANGED paragraph.
+- Mention any new permission and why it is needed.
+- The 1.1.0 submission attached a screen recording of a write and read. 1.3.0 did not; attaching one helps reviewers who have no tags.
+- Do not claim VoiceOver support until it has been tested (see ACCESSIBILITY_ENHANCEMENTS.md).

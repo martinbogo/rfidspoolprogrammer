@@ -1,6 +1,6 @@
 # Privacy Policy for Spool Programmer
 
-**Last Updated:** October 1, 2025
+**Last Updated:** November 30, 2026
 
 ## Overview
 
@@ -25,10 +25,14 @@ Spool Programmer is committed to protecting your privacy. This privacy policy ex
 All data you create within the app (filament profiles, color selections, temperature settings) remains entirely on your device. This data:
 
 - Is stored locally on your iPhone
-- Never leaves your device
+- Never leaves your device unless you export it yourself
 - Is never transmitted to us or anyone else
 - Is under your complete control
 - Can be deleted by uninstalling the app
+
+### Profile Export
+
+Settings > Profiles > Export saves your filament profiles to a file in a location you choose. The app does not send that file anywhere. Import reads a file you select.
 
 ## NFC Tag Operations
 
@@ -47,7 +51,11 @@ Spool Programmer does not integrate with any third-party services, analytics pla
 
 The app requests only the permissions necessary for its core functionality:
 
-**NFC Access:** Required to read and write RFID tags. This permission allows the app to communicate with NFC tags when you initiate a read or write operation. No data from these operations is stored or transmitted.
+**NFC Access:** Required to read and write RFID tags. This permission allows the app to communicate with NFC tags when you initiate a read or write operation. No data from these operations is transmitted.
+
+**Camera (optional):** Used only if you tap Camera in the color picker to pick a filament color from a photo. The photo is used on your device to read one color and is then discarded. It is not saved or transmitted.
+
+**Photos (optional):** If you tap Photo in the color picker, the system photo picker lets you choose one image. The app receives only that image, reads one color from it, and does not keep or transmit it. The app has no access to the rest of your library.
 
 ## Children's Privacy
 
@@ -66,7 +74,6 @@ If we ever change our approach to privacy (which we don't plan to), we will upda
 
 If you have questions about this privacy policy, please contact:
 - **GitHub:** https://github.com/martinbogo/rfidspoolprogrammer/issues
-- **Email:** [Your email if you want to provide one]
 
 ## Your Rights
 

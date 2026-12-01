@@ -1,246 +1,81 @@
-# Integration Guide for New Features
+# Code Guide
 
-## Step 1: Add Files to Xcode Project
+How the app is put together, as of version 1.3.0. The original version of this file described integrating the 1.1.0 Settings and Tag Details screens; that work is long finished.
 
-1. Open `ACE_RFID_iOS.xcodeproj` in Xcode
-2. Right-click on `ACE_RFID_iOS` folder in Project Navigator
-3. Select "Add Files to ACE_RFID_iOS..."
-4. Select these 4 files:
-   - `SettingsModel.swift`
-   - `SettingsView.swift`
-   - `TagDetailsModel.swift`
-   - `TagDetailsView.swift`
-5. Make sure "Copy items if needed" is checked
-6. Click "Add"
+## Files
 
-## Step 2: Update ContentView.swift
+| File | Contents |
+|---|---|
+| `SpoolProgrammerApp.swift` | App entry point |
+| `ContentView.swift` | Main screen and its cards, add and edit forms, status sheet |
+| `NFCManager.swift` | Everything that talks to a tag |
+| `FilamentModel.swift` | `FilamentType`, `SpoolSize`, `FilamentProfile`, `FilamentDatabase`, `RFIDTagData` |
+| `ColorPickerView.swift` | Color picker, `SampledImage`, `PhotoColorSampler`, `CameraPicker` |
+| `SettingsModel.swift` | `AppSettings` (UserDefaults) and `TemperatureUnit` |
+| `SettingsView.swift` | Settings screen and `ProfileBackup` file document |
+| `TagDetailsModel.swift`, `TagDetailsView.swift` | Sheet shown after a read |
+| `ACE_RFID_iOSTests/ACE_RFID_iOSTests.swift` | Unit tests |
 
-Add these at the top with other @State variables:
+The module is named `SpoolProgrammer`, so tests use `@testable import SpoolProgrammer`.
 
-```swift
-@StateObject private var settings = AppSettings.shared
-@State private var showingSettings = false
-@State private var showingTagDetails = false
-@State private var currentTagDetails: TagDetails?
+## Data model
+
+`FilamentType` is a string wrapper, not an enum. Any material name is valid, which is what lets an unknown name survive a read and write. `FilamentType.allCases` is the list shown in pickers. The initializer maps the old `PLA Plus` to `PLA+`.
+
+`FilamentProfile` is what the user saves: name, brand, type, SKU, temperatures.
+
+`FilamentDatabase` stores profiles as JSON in UserDefaults under `allFilamentProfiles`. `filamentProfileSeedVersion` records which presets a user has already been given. Pass a `UserDefaults` suite to the initializer in tests.
+
+`RFIDTagData` is the tag contents field for field: SKU, brand, material, color, temperatures, diameter, length. `toBytes()` and `fromBytes(_:)` are the only places that know the byte layout. Strings hold the tag value, so the brand is `AC`, not "Anycubic"; `TagBrand` converts.
+
+`resolveProfile(in:)` matches a tag to a saved profile by brand and material, then by SKU. When only brand and material match, the tag's SKU is treated as belonging to that spool and no new profile is created.
+
+## Main screen state
+
+`ContentView` holds what will be written:
+
+- `selectedProfile`, `selectedColor`, `selectedSpoolSize`
+- `spoolSKU`: SKU for this write only; empty means use the profile's
+- `customLength`: metres, when the amount is not a standard spool size
+
+`selectedProfile` is a copy. After the edit sheet closes it is reloaded from the database by id.
+
+## NFC
+
+All operations go through `start(_:)`, which sets `currentOperation` and opens a session. The delegate connects to the tag and dispatches to `performRead`, `performWrite`, `performFormat` or `performLockCheck`.
+
+Rules worth keeping:
+
+- **Do not probe on the write path.** `identifyTag` sends GET_VERSION, and a tag that does not know the command drops its connection. It is only called where a failure is acceptable: after a read has its data, before a format, in Status, and after a write has already failed.
+- **Never assume config pages.** Use `NTAGType.configPage` and `dynamicLockPage`. Page 41 is configuration on an NTAG213 and user data on an NTAG215.
+- **The capability container is one-time programmable.** `formatTag` leaves a valid one alone and otherwise writes the size byte for that tag type.
+- **End every operation with `endSession`.** It marks the operation settled so a late invalidation callback does not trigger a retry.
+- **Report status with `setStatus(_:_:)`.** The level (info, success, error) drives the icon; do not encode meaning in the message text.
+
+Retry budget per user action: two tag re-polls per session (`retryTag`), one session reopen (`canRetrySession`), one pass through the default passwords (`handleFailure`).
+
+## Adding things
+
+**A material:** add it to `FilamentType.allCases` and, if it has known temperatures, to `TemperatureSettings.defaults`. To ship it as an Anycubic preset, add it to `anycubicPresets()`, raise `currentSeedVersion`, and extend `addPresetsIntroduced(since:)` so existing users receive it once.
+
+**A spool size:** add a case to `SpoolSize` with its length in metres (330 per kg).
+
+**A setting:** add a key and published property to `AppSettings`, then a row in `SettingsView`.
+
+**A tag field:** change `toBytes()` and `fromBytes(_:)` together and add a test against known bytes. Check the Android source first; the layout is shared.
+
+## Staying in step with the Android app
+
+The reference is https://github.com/DnG-Crafts/ACE-RFID, under `Android/AceRFID/app/src/main/java/dngsoftware/acerfid/`. `MainActivity.java` has the tag read, write, format and password code; `Utils.java` has the material table and spool lengths. Its commits are titled only by version number, so diff the source to see what changed. Last compared at its v39 (February 2026).
+
+## Tests
+
+```bash
+xcodebuild test -project ACE_RFID_iOS.xcodeproj -scheme ACE_RFID_iOS -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
 ```
 
-Add Settings button to toolbar (after the Reset button):
+The tests cover the byte layout against the example tag in the ACE-RFID README, naming, per-spool data, profile storage and upgrade, backup, and tag type tables. Nothing that needs a real tag is covered.
 
-```swift
-ToolbarItem(placement: .navigationBarTrailing) {
-    Button {
-        showingSettings = true
-    } label: {
-        Image(systemName: "gearshape")
-    }
-    .accessibilityLabel("Settings")
-}
-```
+## Releasing
 
-Add sheets after the existing ones:
-
-```swift
-.sheet(isPresented: $showingSettings) {
-    SettingsView(settings: settings)
-}
-.sheet(isPresented: $showingTagDetails) {
-    if let details = currentTagDetails {
-        TagDetailsView(details: details)
-    }
-}
-```
-
-Update resetToDefaults() to use settings:
-
-```swift
-private func resetToDefaults() {
-    withAnimation(.spring(response: 0.3)) {
-        selectedProfile = nil
-        selectedColor = .blue
-        selectedSpoolSize = settings.defaultSpoolSize  // Use setting
-        nfcManager.tagUID = ""
-        nfcManager.tagType = ""
-        nfcManager.lastReadData = nil
-        nfcManager.lastReadBytes = nil
-        nfcManager.tagLockStatus = ""
-        nfcManager.statusMessage = ""
-    }
-}
-```
-
-When tag is read successfully, show details:
-
-```swift
-.onChange(of: nfcManager.lastReadBytes) { newBytes in
-    if let bytes = newBytes, let tagData = RFIDTagData.fromBytes(bytes, database: filamentDB) {
-        withAnimation(.spring(response: 0.3)) {
-            selectedProfile = tagData.profile
-            selectedColor = tagData.color
-            selectedSpoolSize = tagData.spoolSize
-            nfcManager.lastReadData = tagData
-        }
-        
-        // Create and show tag details
-        if !nfcManager.tagUID.isEmpty {
-            currentTagDetails = TagDetails(
-                uid: nfcManager.tagUID,
-                tagType: nfcManager.tagType,
-                memoryUsed: bytes.count,
-                memoryTotal: 504, // Adjust based on tag type
-                readDate: Date(),
-                hasData: true,
-                dataType: tagData.profile.displayName
-            )
-            showingTagDetails = true
-        }
-    }
-}
-```
-
-## Step 3: Add VoiceOver Labels
-
-Add `.accessibilityLabel()` to all interactive elements. Examples:
-
-```swift
-// For buttons in ActionButtonsCard
-Button("Write to Tag") {
-    // ...
-}
-.accessibilityLabel("Write filament data to tag")
-.accessibilityHint("Hold iPhone near NFC tag to write")
-
-// For color picker button
-Button {
-    showingColorPicker = true
-} label: {
-    // ...
-}
-.accessibilityLabel("Select filament color")
-.accessibilityValue("Currently \(colorDescription(selectedColor))")
-
-// For spool size picker
-Picker("Size", selection: $selectedSpoolSize) {
-    // ...
-}
-.accessibilityLabel("Spool size")
-.accessibilityValue(selectedSpoolSize.displayName)
-```
-
-## Step 4: Update NFCManager.swift
-
-Add at top of class:
-
-```swift
-@Published var tagDetails: TagDetails?
-```
-
-In `playSuccessHaptic()`, `playErrorHaptic()`, `playDetectionHaptic()`:
-
-```swift
-func playSuccessHaptic() {
-    guard AppSettings.shared.hapticFeedbackEnabled else { return }
-    // ... existing code
-}
-```
-
-In `performWrite`, check auto-verify setting:
-
-```swift
-if success {
-    DispatchQueue.main.async {
-        self.statusMessage = "✅ Write complete"
-        if AppSettings.shared.autoVerifyEnabled {
-            self.statusMessage += " - Starting verification..."
-        }
-        self.playSuccessHaptic()
-    }
-    
-    if AppSettings.shared.autoVerifyEnabled {
-        // ... existing verify code
-    } else {
-        session.alertMessage = "✅ Write complete!"
-        session.invalidate()
-    }
-}
-```
-
-## Step 5: Temperature Warnings
-
-Create a helper function in FilamentModel.swift or ContentView:
-
-```swift
-func temperatureWarning(for profile: FilamentProfile) -> String? {
-    let extruderMid = (profile.temperatures.extruderMin + profile.temperatures.extruderMax) / 2
-    let bedMid = (profile.temperatures.bedMin + profile.temperatures.bedMax) / 2
-    
-    switch profile.type {
-    case .pla, .plaPlus:
-        if extruderMid > 230 {
-            return "⚠️ High temperature for PLA"
-        }
-    case .abs:
-        if extruderMid < 220 || extruderMid > 260 {
-            return "⚠️ Unusual temperature for ABS"
-        }
-    case .petg:
-        if extruderMid < 220 || extruderMid > 260 {
-            return "⚠️ Unusual temperature for PETG"
-        }
-    default:
-        break
-    }
-    return nil
-}
-```
-
-Display warning in SpoolConfigCard:
-
-```swift
-if let profile = selectedProfile, let warning = temperatureWarning(for: profile) {
-    Label(warning, systemImage: "exclamationmark.triangle.fill")
-        .font(.caption)
-        .foregroundColor(.orange)
-        .padding(.top, 4)
-}
-```
-
-## Step 6: Build and Test
-
-1. Build the project (Cmd+B)
-2. Fix any compilation errors
-3. Run on device or simulator
-4. Test:
-   - Settings screen opens and saves preferences
-   - Tag details appear after reading
-   - Temperature warnings show for unusual temps
-   - VoiceOver reads all labels correctly
-   - Haptic feedback respects settings
-
-## Step 7: Widget (Future - Separate Implementation)
-
-Widgets require:
-- New Widget Extension target in Xcode
-- App Groups for shared data
-- WidgetKit implementation
-- Timeline provider
-- Deep linking
-
-This is a separate, larger task that should be done in a future update.
-
-## Common Issues
-
-**Files not building:**
-- Make sure they're added to target membership
-- Check File Inspector → Target Membership → ACE_RFID_iOS
-
-**Settings not persisting:**
-- Check UserDefaults keys are unique
-- Test on device (simulator can have issues)
-
-**VoiceOver not working:**
-- Enable VoiceOver: Settings → Accessibility → VoiceOver
-- Test with triple-click home/side button shortcut
-
-**Haptics not working:**
-- Must test on physical device
-- Simulator doesn't support haptics
+See `APP_STORE_SUBMISSION.md`.

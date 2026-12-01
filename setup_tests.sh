@@ -1,63 +1,15 @@
 #!/bin/bash
+#
+# Runs the unit tests. The ACE_RFID_iOSTests target is part of the project,
+# so there is nothing to set up.
+#
+# Usage: ./setup_tests.sh [simulator name]
 
-# Script to help setup the test target in Xcode
-# Run this after manually adding the test target in Xcode
+set -e
 
-echo "================================================"
-echo "ACE RFID iOS - Test Target Setup Helper"
-echo "================================================"
-echo ""
-echo "MANUAL STEPS REQUIRED:"
-echo ""
-echo "1. Open ACE_RFID_iOS.xcodeproj in Xcode"
-echo ""
-echo "2. Add Test Target:"
-echo "   - Select the project in Project Navigator"
-echo "   - Click '+' at bottom of targets list"
-echo "   - Choose 'Unit Testing Bundle' for iOS"
-echo "   - Name: ACE_RFID_iOSTests"
-echo "   - Target to be tested: ACE_RFID_iOS"
-echo "   - Click Finish"
-echo ""
-echo "3. Delete the auto-generated test file:"
-echo "   - Xcode will create a new test file"
-echo "   - Delete it (we already have ACE_RFID_iOSTests.swift)"
-echo ""
-echo "4. Add our test file to the target:"
-echo "   - Select ACE_RFID_iOSTests/ACE_RFID_iOSTests.swift"
-echo "   - In File Inspector, check 'ACE_RFID_iOSTests' under Target Membership"
-echo ""
-echo "5. Verify Test Bundle Settings:"
-echo "   - Select ACE_RFID_iOSTests target"
-echo "   - Build Settings tab"
-echo "   - Search for 'Product Bundle Identifier'"
-echo "   - Should be: com.yourcompany.ACE-RFID-iOSTests (or similar)"
-echo ""
-echo "6. Run tests:"
-echo "   - Press Cmd+U to run all tests"
-echo "   - Or click the diamond icons next to test methods"
-echo ""
-echo "================================================"
-echo ""
-echo "After setup, you can run tests from terminal:"
-echo ""
-echo "xcodebuild test -scheme ACE_RFID_iOS \\"
-echo "  -destination 'platform=iOS Simulator,name=iPhone 15'"
-echo ""
-echo "================================================"
-echo ""
-echo "Test file location: ACE_RFID_iOSTests/ACE_RFID_iOSTests.swift"
-echo "Test count: 40+ unit tests"
-echo "Coverage: Data models, encoding/decoding, business logic"
-echo ""
-echo "Press any key to continue..."
-read -n 1 -s
-echo ""
-echo "Opening Xcode project..."
+DEVICE="${1:-iPhone 17 Pro}"
 
-# Open Xcode project
-open ACE_RFID_iOS.xcodeproj
-
-echo ""
-echo "Xcode should now be open. Follow the steps above!"
-echo ""
+xcodebuild test \
+  -project ACE_RFID_iOS.xcodeproj \
+  -scheme ACE_RFID_iOS \
+  -destination "platform=iOS Simulator,name=${DEVICE}"

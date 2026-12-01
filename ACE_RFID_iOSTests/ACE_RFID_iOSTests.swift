@@ -329,6 +329,16 @@ final class ACE_RFID_iOSTests: XCTestCase {
         XCTAssertThrowsError(try NDEF.records(inTagMemory: [0xFE, 0, 0, 0]))
     }
     
+    func testACETypeFieldIsSixteenBytes() {
+        let data = RFIDTagData(sku: "", brand: "AC", material: "PLA Silk Dual-Tricolor Extra", color: .red,
+                               temperatures: .defaultTemperatures(for: .pla), lengthMeters: 330)
+        let bytes = data.toBytes()
+        XCTAssertEqual(String(decoding: bytes[44..<60], as: UTF8.self), "PLA Silk Dual-Tr")
+        XCTAssertEqual(Array(bytes[60..<64]), [0, 0, 0, 0], "Page 19 stays empty, as on genuine tags")
+        XCTAssertTrue(FilamentType.plaPlus.isAnycubicType)
+        XCTAssertFalse(FilamentType.nylon.isAnycubicType)
+    }
+    
     // MARK: - Format detection
     
     func testACEIsDetected() {

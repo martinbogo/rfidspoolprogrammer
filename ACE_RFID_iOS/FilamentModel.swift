@@ -71,6 +71,19 @@ struct FilamentType: RawRepresentable, Hashable, Codable {
     
     /// Materials offered in pickers: the Android app's presets first, then its
     /// wider type list, then the names this app has always offered.
+    /// Material names Anycubic's own tags and the ACE-RFID Android app use.
+    /// The Anycubic slicer matches a tag to a filament preset by this name;
+    /// other names sync to a user preset at best, and remote printing can
+    /// then be refused with "no compatible filament".
+    static let anycubicTypes: [FilamentType] = [
+        .pla, .plaPlus, .plaMatte, .plaSilk, .plaHighSpeed, .plaGalaxy, .plaGlow,
+        .plaMarble, .plaMetal, .plaSE, .plaCF, .petg, .petgCF, .abs, .asa, .tpu, .pc, .peba
+    ]
+    
+    var isAnycubicType: Bool {
+        Self.anycubicTypes.contains(self)
+    }
+    
     static let allCases: [FilamentType] = [
         .pla, .plaPlus, .plaMatte, .plaSilk, .plaHighSpeed, .plaGalaxy, .plaGlow,
         .plaMarble, .plaMetal, .plaSE, .plaCF, .petg, .petgCF, .abs, .asa, .tpu,
@@ -346,6 +359,7 @@ struct RFIDTagData {
     var lengthMeters: Int
     
     static let textFieldLength = 20
+    static let aceTypeLength = 16
     
     /// Builds tag contents from a profile. `sku` and `lengthMeters` replace the
     /// profile's SKU and the spool size for this one write when given.
@@ -420,7 +434,9 @@ struct RFIDTagData {
         // Pages 5-9: SKU, pages 10-14: brand, pages 15-19: material (20 bytes each)
         bytes.replaceSubrange(4..<24, with: Self.encodeText(sku))
         bytes.replaceSubrange(24..<44, with: Self.encodeText(brand))
-        bytes.replaceSubrange(44..<64, with: Self.encodeText(material))
+        // The material type is 16 bytes on genuine tags and in the Android app
+        bytes.replaceSubrange(44..<64, with: Self.encodeText(material, length: Self.aceTypeLength) +
+                                             [UInt8](repeating: 0, count: Self.textFieldLength - Self.aceTypeLength))
         
         // Page 20: Color (ABGR format)
         var rgb = Self.colorBytes(color)

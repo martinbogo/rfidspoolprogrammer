@@ -62,6 +62,7 @@ struct ContentView: View {
                         // Spool Configuration Card
                         if let profile = selectedProfile {
                             SpoolConfigCard(
+                                materialType: profile.type,
                                 selectedFormat: $selectedFormat,
                                 selectedColor: $selectedColor,
                                 selectedSpoolSize: $selectedSpoolSize,
@@ -569,6 +570,7 @@ struct FilamentPickerView: View {
 // MARK: - Spool Configuration Card
 
 struct SpoolConfigCard: View {
+    let materialType: FilamentType
     @Binding var selectedFormat: TagFormat
     @Binding var selectedColor: Color
     @Binding var selectedSpoolSize: SpoolSize
@@ -715,6 +717,13 @@ struct SpoolConfigCard: View {
                 Text("\(length) m on tag")
                     .font(.caption)
                     .foregroundColor(.secondary)
+            }
+            
+            if selectedFormat == .ace && !materialType.isAnycubicType {
+                Label("Not an Anycubic material type. The slicer may refuse remote prints.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundColor(.orange)
             }
             
             // SKU for this spool only

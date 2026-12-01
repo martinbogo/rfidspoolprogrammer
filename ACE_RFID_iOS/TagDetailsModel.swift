@@ -10,6 +10,8 @@ import Foundation
 struct TagDetails {
     let uid: String
     let tagType: String
+    /// Nil when the tag's format was not recognised
+    let format: TagFormat?
     /// User memory of the tag in bytes
     let capacity: Int
     let readDate: Date

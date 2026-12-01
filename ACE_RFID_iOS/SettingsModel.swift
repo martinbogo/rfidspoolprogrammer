@@ -20,6 +20,7 @@ class AppSettings: ObservableObject {
         static let showDebugInfo = "showDebugInfo"
         static let incrementSKU = "incrementSKU"
         static let saveSpools = "saveSpools"
+        static let defaultFormat = "defaultFormat"
     }
     
     @Published var defaultSpoolSize: SpoolSize {
@@ -66,6 +67,13 @@ class AppSettings: ObservableObject {
         }
     }
     
+    /// Format selected when the app starts
+    @Published var defaultFormat: TagFormat {
+        didSet {
+            UserDefaults.standard.set(defaultFormat.rawValue, forKey: Keys.defaultFormat)
+        }
+    }
+    
     init() {
         // Load saved settings or use defaults
         if let savedSize = UserDefaults.standard.string(forKey: Keys.defaultSpoolSize),
@@ -88,6 +96,8 @@ class AppSettings: ObservableObject {
         self.showDebugInfo = UserDefaults.standard.bool(forKey: Keys.showDebugInfo)
         self.incrementSKU = UserDefaults.standard.bool(forKey: Keys.incrementSKU)
         self.saveSpools = UserDefaults.standard.object(forKey: Keys.saveSpools) as? Bool ?? true
+        self.defaultFormat = UserDefaults.standard.string(forKey: Keys.defaultFormat)
+            .flatMap(TagFormat.init(rawValue:)) ?? .ace
     }
     
     func resetToDefaults() {
@@ -98,6 +108,7 @@ class AppSettings: ObservableObject {
         showDebugInfo = false
         incrementSKU = false
         saveSpools = true
+        defaultFormat = .ace
     }
 }
 

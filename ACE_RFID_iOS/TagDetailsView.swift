@@ -68,6 +68,9 @@ struct TagDetailsView: View {
                 }
                 
                 Section("Tag") {
+                    if let format = details.format {
+                        row("Format", format.displayName)
+                    }
                     row("Type", details.tagType)
                     row("Capacity", "\(details.capacity) bytes")
                     HStack {
@@ -118,6 +121,7 @@ struct TagDetailsView: View {
     TagDetailsView(details: TagDetails(
         uid: "04:A1:B2:C3:D4:E5:F6",
         tagType: "NTAG215",
+        format: .ace,
         capacity: 504,
         readDate: Date(),
         data: RFIDTagData(sku: "AHPLPBK-102", brand: "AC", material: "PLA+", color: .blue,

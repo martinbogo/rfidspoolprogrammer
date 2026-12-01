@@ -182,11 +182,13 @@ class NFCManager: NSObject, ObservableObject {
     private static let maxTagRetries = 2
     private static let sessionRetryDelay: TimeInterval = 1.0
     
-    /// Last page this app writes, and the byte count of pages 4 through 31
-    fileprivate static let lastDataPage: UInt8 = 31
-    fileprivate static let writtenByteCount = 112
+    /// Largest NTAG user memory, the most a read will ever fetch
+    private static let maxUserBytes = 888
     private var currentOperation: NFCOperation = .none
     private var writeData: RFIDTagData?
+    private var writeFormat: TagFormat = .ace
+    /// Format of the last tag read
+    @Published var lastReadFormat: TagFormat?
     
     // Haptic feedback generators
     private let successFeedback = UINotificationFeedbackGenerator()
@@ -236,8 +238,9 @@ class NFCManager: NSObject, ObservableObject {
         start(.read)
     }
     
-    func startWriteSession(data: RFIDTagData) {
+    func startWriteSession(data: RFIDTagData, format: TagFormat = .ace) {
         writeData = data
+        writeFormat = format
         start(.write(data))
     }
     
@@ -417,7 +420,7 @@ class NFCManager: NSObject, ObservableObject {
                         } else {
                             report.text += "Write protected\n"
                         }
-                        if auth0 <= NFCManager.lastDataPage {
+                        if let firstLocked = type.dynamicLockPage, auth0 < firstLocked {
                             report.passwordProtected = true
                             report.text += "Not writable by this app\n"
                         }
@@ -444,7 +447,7 @@ class NFCManager: NSObject, ObservableObject {
             }
             
             let clearUserData = {
-                let blankData = [UInt8](repeating: 0x00, count: 144)
+                let blankData = [UInt8](repeating: 0x00, count: TagCodec.aceWrittenBytes)
                 self.writeAllPages(tag: tag, data: blankData) { success in
                     debugLog(success ? "Format complete" : "Failed to clear user data")
                     completion(success)
@@ -592,39 +595,79 @@ class NFCManager: NSObject, ObservableObject {
         }
     }
     
-    private func readPages(tag: NFCMiFareTag, startPage: UInt8, count: Int, completion: @escaping ([UInt8]?) -> Void) {
+    /// Reads `count` pages from `startPage`, four pages per READ command
+    private func readPages(tag: NFCMiFareTag, startPage: Int, count: Int, completion: @escaping ([UInt8]?) -> Void) {
         var allData = [UInt8]()
+        let endPage = startPage + count
         var currentPage = startPage
-        let pagesPerRead = 4
-        
-        debugLog("📖 Starting read from page \(startPage), count: \(count)")
         
         func readNextBatch() {
-            guard currentPage < startPage + UInt8(count) else {
-                debugLog("✅ Read complete: \(allData.count) bytes")
-                debugLog("   Raw data (first 32 bytes): \(allData.prefix(32).map { String(format: "%02X", $0) }.joined(separator: " "))")
-                completion(allData)
+            guard currentPage < endPage, currentPage <= 255 else {
+                completion(Array(allData.prefix(count * 4)))
                 return
             }
             
-            let command = Data([0x30, currentPage]) // READ command
-            debugLog("   Reading page \(currentPage)...")
-            
-            tag.sendMiFareCommand(commandPacket: command) { response, error in
+            tag.sendMiFareCommand(commandPacket: Data([0x30, UInt8(currentPage)])) { response, error in
                 if let error = error {
-                    debugLog("❌ Read error at page \(currentPage): \(error.localizedDescription)")
+                    debugLog("Read error at page \(currentPage): \(error.localizedDescription)")
                     completion(nil)
                     return
                 }
-                
-                debugLog("   ✓ Page \(currentPage): \(response.prefix(16).map { String(format: "%02X", $0) }.joined(separator: " "))")
-                allData.append(contentsOf: response)
-                currentPage += UInt8(pagesPerRead)
+                allData.append(contentsOf: response.prefix(16))
+                currentPage += 4
                 readNextBatch()
             }
         }
         
         readNextBatch()
+    }
+    
+    /// Reads tag memory from page 4, following an NDEF message past the
+    /// first 144 bytes when it is longer
+    private func readUserMemory(tag: NFCMiFareTag, completion: @escaping ([UInt8]?) -> Void) {
+        readPages(tag: tag, startPage: 4, count: 36) { first in
+            guard let first = first else {
+                completion(nil)
+                return
+            }
+            guard let needed = TagCodec.bytesToRead(startingWith: first), needed > first.count else {
+                completion(first)
+                return
+            }
+            let total = min(needed, NFCManager.maxUserBytes)
+            let morePages = (total - first.count + 3) / 4
+            self.readPages(tag: tag, startPage: 4 + first.count / 4, count: morePages) { rest in
+                // Unreadable pages past user memory still leave the first read usable
+                completion(first + (rest ?? []))
+            }
+        }
+    }
+    
+    /// Makes sure an NDEF message fits, writing a capability container to a
+    /// tag that has none. Reports the usable bytes, or nil on failure.
+    private func prepareForNDEF(tag: NFCMiFareTag, session: NFCTagReaderSession, completion: @escaping (Int?) -> Void) {
+        tag.sendMiFareCommand(commandPacket: Data([0x30, 0x03])) { response, error in
+            guard error == nil, response.count >= 4 else {
+                completion(nil)
+                return
+            }
+            if response[0] == 0xE1 {
+                completion(Int(response[2]) * 8)
+                return
+            }
+            // No capability container yet. Its bits can only be set, so the
+            // tag size must be known before writing one.
+            self.identifyTag(tag, session: session) { type in
+                guard type != .unknown else {
+                    completion(nil)
+                    return
+                }
+                let cc: [UInt8] = [0xE1, 0x10, type.capabilityContainerSize, 0x00]
+                self.writePage(tag: tag, page: 3, data: Data(cc)) { success in
+                    completion(success ? Int(type.capabilityContainerSize) * 8 : nil)
+                }
+            }
+        }
     }
     
     private func writePage(tag: NFCMiFareTag, page: UInt8, data: Data, completion: @escaping (Bool) -> Void) {
@@ -648,12 +691,11 @@ class NFCManager: NSObject, ObservableObject {
         }
     }
     
+    /// Writes `data` from page 4, one page per WRITE command
     private func writeAllPages(tag: NFCMiFareTag, data: [UInt8], completion: @escaping (Bool) -> Void) {
-        let startPage: UInt8 = 4
-        let endPage: UInt8 = 31 // Pages 4 through 31 (28 pages total, 112 bytes)
-        
-        debugLog("📝 Starting write: \(data.count) bytes to \(endPage - startPage + 1) pages")
-        self.performDirectWrites(tag: tag, data: data, startPage: startPage, endPage: endPage, completion: completion)
+        let pages = (data.count + 3) / 4
+        debugLog("Writing \(data.count) bytes to \(pages) pages")
+        performDirectWrites(tag: tag, data: data, startPage: 4, endPage: UInt8(3 + max(pages, 1)), completion: completion)
     }
     
     private func performDirectWrites(tag: NFCMiFareTag, data: [UInt8], startPage: UInt8, endPage: UInt8, completion: @escaping (Bool) -> Void) {
@@ -838,7 +880,7 @@ extension NFCManager: NFCTagReaderSessionDelegate {
     }
     
     private func performRead(tag: NFCMiFareTag, session: NFCTagReaderSession) {
-        readPages(tag: tag, startPage: 4, count: 33) { readBytes in
+        readUserMemory(tag: tag) { readBytes in
             guard let readBytes = readBytes else {
                 if self.retryTag(session) { return }
                 DispatchQueue.main.async {
@@ -855,6 +897,7 @@ extension NFCManager: NFCTagReaderSessionDelegate {
                     // Set the type first: the UI builds tag details when lastReadBytes changes
                     self.tagType = type.displayName
                     self.tagUserBytes = type.userBytes
+                    self.lastReadFormat = TagCodec.decode(readBytes)?.format
                     self.lastReadBytes = readBytes
                     self.setStatus("Read", .success)
                     self.playSuccessHaptic()
@@ -865,14 +908,43 @@ extension NFCManager: NFCTagReaderSessionDelegate {
     }
     
     private func performWrite(tag: NFCMiFareTag, data: RFIDTagData, session: NFCTagReaderSession) {
-        let bytes = data.toBytes()
-        debugLog("Preparing to write \(bytes.count) bytes")
-        debugLog("   Filament: \(data.summary)")
-        debugLog("   Color: \(data.color)")
-        debugLog("   Length: \(data.lengthMeters) m")
-        
+        let format = writeFormat
+        let bytes: [UInt8]
+        do {
+            bytes = try TagCodec.encode(data, as: format)
+        } catch {
+            fail(error.localizedDescription, session: session)
+            return
+        }
+        debugLog("Writing \(format.displayName): \(data.summary), \(bytes.count) bytes")
         session.alertMessage = "Writing..."
-        write(bytes, to: tag, session: session)
+        
+        guard format.isNDEF else {
+            write(bytes, to: tag, session: session)
+            return
+        }
+        prepareForNDEF(tag: tag, session: session) { available in
+            guard let available = available else {
+                if self.retryTag(session) { return }
+                self.fail("Tag not ready for \(format.displayName). Format it, or use NTAG213/215/216.", session: session)
+                return
+            }
+            // The message must fit within the data area the capability container declares
+            guard bytes.count <= available else {
+                self.fail(TagCodecError.tooLarge(needed: bytes.count, available: available).localizedDescription,
+                          session: session)
+                return
+            }
+            self.write(bytes, to: tag, session: session)
+        }
+    }
+    
+    private func fail(_ message: String, session: NFCTagReaderSession) {
+        DispatchQueue.main.async {
+            self.setStatus(message, .error)
+            self.playErrorHaptic()
+        }
+        endSession(session, error: message)
     }
     
     private func write(_ bytes: [UInt8], to tag: NFCMiFareTag, session: NFCTagReaderSession) {
@@ -910,7 +982,7 @@ extension NFCManager: NFCTagReaderSessionDelegate {
     private func verifyWrite(tag: NFCMiFareTag, expected: [UInt8], session: NFCTagReaderSession) {
         debugLog("Starting verification read...")
         
-        readPages(tag: tag, startPage: 4, count: 33) { readBytes in
+        readPages(tag: tag, startPage: 4, count: (expected.count + 3) / 4) { readBytes in
             guard let readBytes = readBytes else {
                 DispatchQueue.main.async {
                     self.setStatus("Written, not verified. Read the tag to check.", .error)
@@ -920,8 +992,8 @@ extension NFCManager: NFCTagReaderSessionDelegate {
                 return
             }
             
-            // Compare the pages this app writes (4 through 31)
-            let bytesToCompare = min(expected.count, readBytes.count, NFCManager.writtenByteCount)
+            // Compare everything that was written
+            let bytesToCompare = min(expected.count, readBytes.count)
             var mismatchCount = 0
             for i in 0..<bytesToCompare where readBytes[i] != expected[i] {
                 if mismatchCount == 0 {

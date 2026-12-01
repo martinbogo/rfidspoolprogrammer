@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var selectedProfile: FilamentProfile?
     @State private var selectedColor: Color = .blue
     @State private var selectedSpoolSize: SpoolSize = AppSettings.shared.defaultSpoolSize
+    @State private var selectedFormat: TagFormat = AppSettings.shared.defaultFormat
     /// SKU written for this spool only. Empty means the profile's own SKU.
     @State private var spoolSKU = ""
     /// Filament length in metres when it is not one of the standard spool sizes
@@ -61,6 +62,7 @@ struct ContentView: View {
                         // Spool Configuration Card
                         if let profile = selectedProfile {
                             SpoolConfigCard(
+                                selectedFormat: $selectedFormat,
                                 selectedColor: $selectedColor,
                                 selectedSpoolSize: $selectedSpoolSize,
                                 spoolSKU: $spoolSKU,
@@ -80,6 +82,7 @@ struct ContentView: View {
                 // Pinned so Write is always one tap away
                 ActionButtonsCard(
                     nfcManager: nfcManager,
+                    selectedFormat: selectedFormat,
                     selectedProfile: selectedProfile,
                     selectedColor: selectedColor,
                     selectedSpoolSize: selectedSpoolSize,
@@ -172,7 +175,7 @@ struct ContentView: View {
                 if let details = currentTagDetails {
                     TagDetailsView(details: details, onSave: {
                         if let data = details.data {
-                            inventory.record(data, uid: details.uid, format: "ACE")
+                            inventory.record(data, uid: details.uid, format: details.format?.shortName ?? "")
                         }
                     })
                 }
@@ -194,18 +197,21 @@ struct ContentView: View {
             }
             .onChange(of: nfcManager.lastReadBytes) { _, newBytes in
                 guard let bytes = newBytes else { return }
-                guard let tagData = RFIDTagData.fromBytes(bytes) else {
-                    nfcManager.setStatus("Empty tag")
+                guard let (format, tagData) = TagCodec.decode(bytes) else {
+                    let blank = bytes.prefix(16).allSatisfy { $0 == 0 } || bytes.starts(with: [0x03, 0x00, 0xFE])
+                    nfcManager.setStatus(blank ? "Empty tag" : "Unknown tag format", blank ? .info : .error)
                     return
                 }
                 
                 load(tagData)
+                selectedFormat = format
                 nfcManager.lastReadData = tagData
                 
                 // Show tag details
                 currentTagDetails = TagDetails(
                     uid: nfcManager.tagUID,
                     tagType: nfcManager.tagType.isEmpty ? NTAGType.unknown.displayName : nfcManager.tagType,
+                    format: format,
                     capacity: nfcManager.tagUserBytes,
                     readDate: Date(),
                     data: tagData
@@ -214,7 +220,7 @@ struct ContentView: View {
             }
             .onChange(of: nfcManager.writeCount) { _, _ in
                 if settings.saveSpools, let written = nfcManager.lastWrittenData {
-                    inventory.record(written, uid: nfcManager.tagUID, format: "ACE")
+                    inventory.record(written, uid: nfcManager.tagUID, format: selectedFormat.shortName)
                 }
                 // Batch writing: move a numbered SKU on to the next spool
                 if settings.incrementSKU, let next = RFIDTagData.nextSKU(after: spoolSKU) {
@@ -563,6 +569,7 @@ struct FilamentPickerView: View {
 // MARK: - Spool Configuration Card
 
 struct SpoolConfigCard: View {
+    @Binding var selectedFormat: TagFormat
     @Binding var selectedColor: Color
     @Binding var selectedSpoolSize: SpoolSize
     @Binding var spoolSKU: String
@@ -591,8 +598,20 @@ struct SpoolConfigCard: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Spool", systemImage: "gearshape.fill")
-                .font(.headline)
+            HStack {
+                Label("Spool", systemImage: "gearshape.fill")
+                    .font(.headline)
+                Spacer()
+                if TagFormat.writable.count > 1 {
+                    Picker("Format", selection: $selectedFormat) {
+                        ForEach(TagFormat.writable) { format in
+                            Text(format.displayName).tag(format)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityLabel("Tag format")
+                }
+            }
             
             // Color and Spool Size Side by Side
             HStack(spacing: 12) {
@@ -763,6 +782,7 @@ struct SpoolConfigCard: View {
 
 struct ActionButtonsCard: View {
     @ObservedObject var nfcManager: NFCManager
+    let selectedFormat: TagFormat
     let selectedProfile: FilamentProfile?
     let selectedColor: Color
     let selectedSpoolSize: SpoolSize
@@ -787,7 +807,7 @@ struct ActionButtonsCard: View {
                     sku: spoolSKU,
                     lengthMeters: customLength
                 )
-                nfcManager.startWriteSession(data: tagData)
+                nfcManager.startWriteSession(data: tagData, format: selectedFormat)
             }) {
                 HStack {
                     Image(systemName: "square.and.arrow.down")

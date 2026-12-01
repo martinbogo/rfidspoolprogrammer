@@ -294,6 +294,60 @@ final class ACE_RFID_iOSTests: XCTestCase {
         XCTAssertNotNil(QRCode.image(for: record.qrPayload))
     }
     
+    // MARK: - NDEF
+    
+    func testNDEFShortRecordLayout() {
+        let record = NDEFRecord.mime("a/b", payload: Array("hi".utf8))
+        // MB|ME|SR|TNF=media, type length 3, payload length 2, type, payload
+        XCTAssertEqual(NDEF.encode([record]), [0xD2, 0x03, 0x02, 0x61, 0x2F, 0x62, 0x68, 0x69])
+        XCTAssertEqual(try NDEF.decode(NDEF.encode([record])), [record])
+    }
+    
+    func testNDEFLongRecordAndTLV() throws {
+        let payload = [UInt8](repeating: 0x41, count: 300)
+        let record = NDEFRecord.mime("application/json", payload: payload)
+        let memory = NDEF.tagMemory(for: [record])
+        XCTAssertEqual(memory[0], 0x03)
+        XCTAssertEqual(memory[1], 0xFF, "Messages of 255 bytes or more use the 3-byte length form")
+        XCTAssertEqual(memory.count % 4, 0)
+        XCTAssertTrue(memory.contains(0xFE))
+        let decoded = try NDEF.records(inTagMemory: memory + [0, 0, 0, 0])
+        XCTAssertEqual(decoded, [record])
+        XCTAssertEqual(decoded.first?.mimeType, "application/json")
+    }
+    
+    func testNDEFSkipsOtherTLVs() throws {
+        let record = NDEFRecord.mime("x/y", payload: [1, 2, 3])
+        // NULL TLV, then a lock control TLV, then the message
+        let memory: [UInt8] = [0x00, 0x01, 0x03, 0xA0, 0x0C, 0x34] + NDEF.tagMemory(for: [record])
+        XCTAssertEqual(try NDEF.records(inTagMemory: memory), [record])
+    }
+    
+    func testNDEFRejectsNonNDEFMemory() {
+        let ace = RFIDTagData(profile: profile("Anycubic", .pla, ""), color: .blue, spoolSize: .kg1).toBytes()
+        XCTAssertThrowsError(try NDEF.records(inTagMemory: ace))
+        XCTAssertThrowsError(try NDEF.records(inTagMemory: [0xFE, 0, 0, 0]))
+    }
+    
+    // MARK: - Format detection
+    
+    func testACEIsDetected() {
+        let data = RFIDTagData(profile: profile("Anycubic", .pla, "X"), color: .blue, spoolSize: .kg1)
+        let written = try? TagCodec.encode(data, as: .ace)
+        XCTAssertEqual(written?.count, 112, "ACE writes pages 4 through 31")
+        XCTAssertEqual(TagCodec.decode(data.toBytes())?.format, .ace)
+        XCTAssertNil(TagCodec.decode([UInt8](repeating: 0, count: 144)))
+        XCTAssertNil(TagCodec.bytesToRead(startingWith: data.toBytes()), "ACE memory is not NDEF")
+    }
+    
+    func testNDEFReadLength() {
+        let record = NDEFRecord.mime("application/json", payload: [UInt8](repeating: 0x20, count: 400))
+        let memory = NDEF.tagMemory(for: [record])
+        let needed = TagCodec.bytesToRead(startingWith: Array(memory.prefix(144)))
+        XCTAssertEqual(needed, memory.firstIndex(of: 0xFE).map { $0 + 1 })
+        XCTAssertGreaterThan(needed ?? 0, 144)
+    }
+    
     // MARK: - Tag types
     
     func testTagTypeFromVersionResponse() {

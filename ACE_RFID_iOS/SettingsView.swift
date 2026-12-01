@@ -41,6 +41,12 @@ struct SettingsView: View {
             List {
                                 // General Settings
                 Section(header: Text("General")) {
+                    Picker("Default Format", selection: $settings.defaultFormat) {
+                        ForEach(TagFormat.writable) { format in
+                            Text(format.displayName).tag(format)
+                        }
+                    }
+                    
                     Picker("Default Size", selection: $settings.defaultSpoolSize) {
                         ForEach(SpoolSize.allCases, id: \.self) { size in
                             Text(size.rawValue).tag(size)

@@ -53,7 +53,9 @@ NFC cannot be tested in the simulator. Check these on a phone:
 
 ## Next Release: 1.4.0 (build 6)
 
-Submitted for review on 2026-11-30. Set to release automatically once approved. 1.3.0 (build 4) was withdrawn from review and its version renamed to 1.4.0, so 1.3.0 never shipped.
+Submitted for review on 2026-11-30. Set to release automatically once approved.
+
+Resubmitted on 2026-11-30 after adding the localized listings, so 1.4.0 ships with German, French, Spanish, Italian and Simplified Chinese store pages (name, subtitle, description, keywords, promotional text, What's New). The text is in `appstore_metadata/localizations.json`; the localized pages reuse the English screenshots. The App Review notes start with a link to a video of 1.4.0 writing and reading a real tag (https://photos.app.goo.gl/dWVjvsDr8ZgjVCZn9). 1.3.0 (build 4) was withdrawn from review and its version renamed to 1.4.0, so 1.3.0 never shipped.
 
 Build 5 was uploaded to TestFlight but shows the app in a translation instead of English on English-language phones (the Info.plist had no development region). Build 6 fixes it; do not ship build 5.
 
@@ -192,6 +194,8 @@ The uploaded build is available to the internal group (Spool Programmer Small Te
 - [x] Committed and pushed
 - [x] Archived and uploaded to App Store Connect (2026-11-30)
 - [x] iPhone and iPhone Duo screenshots uploaded
+- [x] Localized App Store listings (de, fr, es, it, zh-Hans)
+- [x] Device video linked in the App Review notes
 - [x] Submitted for App Store review (2026-11-30), automatic release on approval
 - [ ] Tested on a physical iPhone
 - [ ] Released

@@ -196,4 +196,4 @@ The uploaded build is available to the internal group (Spool Programmer Small Te
 - [ ] Tested on a physical iPhone
 - [ ] Released
 
-The build was submitted without a device test. Run the device checklist above on the TestFlight build before pressing Release. Build 5 is still in TestFlight; expire it so no tester installs it.
+The build was submitted without a device test. Run the device checklist above on the TestFlight build before pressing Release. Build 5 was expired in TestFlight on 2026-11-30.

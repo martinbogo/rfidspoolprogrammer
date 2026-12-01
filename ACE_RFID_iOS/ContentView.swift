@@ -42,51 +42,26 @@ struct ContentView: View {
                     // Hero Section - Tag Status Card
                     TagStatusCard(nfcManager: nfcManager)
                     
-                    // Main Content
-                    VStack(spacing: 16) {
-                        // Filament Selection Card
-                        FilamentSelectionCard(
-                            selectedProfile: $selectedProfile,
-                            filamentDB: filamentDB,
-                            settings: settings,
-                            showingAddFilament: $showingAddFilament,
-                            showingEditFilament: $showingEditFilament,
-                            onSelect: { profile in
-                                withAnimation(.spring(response: 0.3)) {
-                                    selectedProfile = profile
-                                    spoolSKU = ""
-                                }
-                            },
-                            onLibraryPick: { profile, color, grams in
-                                withAnimation(.spring(response: 0.3)) {
-                                    selectedProfile = profile
-                                    selectedColor = color
-                                    spoolSKU = ""
-                                    if let grams = grams {
-                                        let length = SpoolSize.length(forGrams: grams)
-                                        if let size = SpoolSize.allCases.first(where: { $0.lengthInMeters == length }) {
-                                            selectedSpoolSize = size
-                                            customLength = nil
-                                        } else {
-                                            customLength = length
-                                        }
+                    // Side by side when there is room, as on an open iPhone Duo
+                    Group {
+                        if horizontalSizeClass == .regular {
+                            HStack(alignment: .top, spacing: 16) {
+                                filamentCard
+                                    .frame(maxWidth: .infinity)
+                                Group {
+                                    if selectedProfile != nil {
+                                        spoolCard
+                                    } else {
+                                        Color.clear.frame(height: 1)
                                     }
                                 }
+                                .frame(maxWidth: .infinity)
                             }
-                        )
-                        
-                        // Spool Configuration Card
-                        if let profile = selectedProfile {
-                            SpoolConfigCard(
-                                materialType: profile.type,
-                                selectedFormat: $selectedFormat,
-                                selectedColor: $selectedColor,
-                                selectedSpoolSize: $selectedSpoolSize,
-                                spoolSKU: $spoolSKU,
-                                customLength: $customLength,
-                                profileSKU: profile.sku,
-                                showingColorPicker: $showingColorPicker
-                            )
+                        } else {
+                            VStack(spacing: 16) {
+                                filamentCard
+                                spoolCard
+                            }
                         }
                     }
                     .padding(.horizontal)
@@ -245,6 +220,56 @@ struct ContentView: View {
                     spoolSKU = next
                 }
             }
+        }
+    }
+    
+    // MARK: - Cards
+    
+    private var filamentCard: some View {
+        FilamentSelectionCard(
+            selectedProfile: $selectedProfile,
+            filamentDB: filamentDB,
+            settings: settings,
+            showingAddFilament: $showingAddFilament,
+            showingEditFilament: $showingEditFilament,
+            onSelect: { profile in
+                withAnimation(.spring(response: 0.3)) {
+                    selectedProfile = profile
+                    spoolSKU = ""
+                }
+            },
+            onLibraryPick: { profile, color, grams in
+                withAnimation(.spring(response: 0.3)) {
+                    selectedProfile = profile
+                    selectedColor = color
+                    spoolSKU = ""
+                    if let grams = grams {
+                        let length = SpoolSize.length(forGrams: grams)
+                        if let size = SpoolSize.allCases.first(where: { $0.lengthInMeters == length }) {
+                            selectedSpoolSize = size
+                            customLength = nil
+                        } else {
+                            customLength = length
+                        }
+                    }
+                }
+            }
+        )
+    }
+    
+    @ViewBuilder
+    private var spoolCard: some View {
+        if let profile = selectedProfile {
+            SpoolConfigCard(
+                materialType: profile.type,
+                selectedFormat: $selectedFormat,
+                selectedColor: $selectedColor,
+                selectedSpoolSize: $selectedSpoolSize,
+                spoolSKU: $spoolSKU,
+                customLength: $customLength,
+                profileSKU: profile.sku,
+                showingColorPicker: $showingColorPicker
+            )
         }
     }
     

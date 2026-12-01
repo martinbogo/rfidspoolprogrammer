@@ -1,6 +1,6 @@
 # Privacy Policy for Spool Programmer
 
-**Last Updated:** November 30, 2026
+**Last Updated:** November 30, 2026 (version 1.4.0)
 
 ## Overview
 
@@ -17,7 +17,7 @@ Spool Programmer is committed to protecting your privacy. This privacy policy ex
 - ✅ No crash reports sent to developers
 - ✅ No advertising or third-party trackers
 - ✅ No cookies or persistent identifiers
-- ✅ No data transmitted over the internet
+- ✅ Nothing about you is sent over the internet (see Filament Library)
 - ✅ No cloud storage or syncing
 
 ## Your Data Is Yours
@@ -45,7 +45,15 @@ When you write data to an NFC tag, that data is written directly from your iPhon
 
 ## Third-Party Services
 
-Spool Programmer does not integrate with any third-party services, analytics platforms, advertising networks, or data brokers. There are no embedded SDKs that track your behavior.
+Spool Programmer does not integrate with any analytics platforms, advertising networks, or data brokers. There are no embedded SDKs that track your behavior.
+
+### Filament Library
+
+When you open the filament library, the app downloads public filament data from the Open Filament Database (api.openfilamentdatabase.org). These are plain requests for public files: the app sends no account, identifier, profile or tag data. As with any web request, that server can see your IP address; see the Open Filament Database project for how it handles requests. The app makes no network requests unless you open the library.
+
+### Spools
+
+The Spools list (written tags, remaining weight, location, Spoolman ID) is stored only on your iPhone. A Spoolman ID is printed in a label's QR code if you print one; the app does not contact Spoolman.
 
 ## App Permissions
 

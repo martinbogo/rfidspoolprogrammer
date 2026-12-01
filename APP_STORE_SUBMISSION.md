@@ -51,6 +51,22 @@ NFC cannot be tested in the simulator. Check these on a phone:
 - **Copyright:** 2026 Martin Bogomolni.
 - **Age rating:** Apple's updated questionnaire answered; still 4+.
 
+## Next Release: 1.4.0 (build 5)
+
+Not submitted. 1.3.0 (build 4) must clear review first, or be withdrawn and replaced.
+
+App Store Connect changes it will need:
+- **Privacy label**: still "Data Not Collected". The library downloads public data and sends nothing about the user, which Apple does not count as collection. The privacy policy now describes the requests.
+- **Localizations**: add German, French, Spanish, Italian and Simplified Chinese listings, or the store shows English only. The in-app translations have not been reviewed by native speakers.
+- **Description**: mention the five formats, the filament library and Spools.
+- **Review notes**: the library needs internet; formats other than ACE need a matching reader to test fully.
+
+Device checks before submitting, in addition to the list above:
+- [ ] Write and read each format; read a tag from another app in each format where possible
+- [ ] Elegoo tag on an Elegoo Canvas, OpenSpool tag on an OpenSpool reader or U1 extended firmware
+- [ ] Library import over Wi-Fi and cellular, and offline (should show the retry message)
+- [ ] Print a label
+
 ## Submission Steps
 
 These are the steps used for 1.3.0. Xcode's Organizer (Product > Archive, then Distribute App) does the same job as steps 2 and 3 if an Apple ID is signed in under Xcode > Settings > Accounts.

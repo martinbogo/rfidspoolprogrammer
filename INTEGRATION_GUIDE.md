@@ -1,6 +1,6 @@
 # Code Guide
 
-How the app is put together, as of version 1.3.0. The original version of this file described integrating the 1.1.0 Settings and Tag Details screens; that work is long finished.
+How the app is put together, as of version 1.4.0. The original version of this file described integrating the 1.1.0 Settings and Tag Details screens; that work is long finished.
 
 ## Files
 
@@ -14,6 +14,12 @@ How the app is put together, as of version 1.3.0. The original version of this f
 | `SettingsModel.swift` | `AppSettings` (UserDefaults) and `TemperatureUnit` |
 | `SettingsView.swift` | Settings screen and `ProfileBackup` file document |
 | `TagDetailsModel.swift`, `TagDetailsView.swift` | Sheet shown after a read |
+| `TagFormats.swift` | `TagFormat`, detection, and the OpenSpool, OpenTag3D, TigerTag and Elegoo codecs |
+| `NDEF.swift` | NDEF records and Type 2 TLV memory |
+| `TigerTagTables.swift` | Generated from the TigerTag CC0 database; regenerate rather than edit |
+| `FilamentLibrary.swift` | Open Filament Database client and screens |
+| `SpoolInventory.swift`, `LabelView.swift` | Spools list (JSON in Application Support) and QR labels |
+| `Localizable.xcstrings`, `InfoPlist.xcstrings` | Translations |
 | `ACE_RFID_iOSTests/ACE_RFID_iOSTests.swift` | Unit tests |
 
 The module is named `SpoolProgrammer`, so tests use `@testable import SpoolProgrammer`.
@@ -64,9 +70,23 @@ Retry budget per user action: two tag re-polls per session (`retryTag`), one ses
 
 **A tag field:** change `toBytes()` and `fromBytes(_:)` together and add a test against known bytes. Check the Android source first; the layout is shared.
 
+## Tag formats
+
+Every format is a pair of functions in `TagCodec`: `encode(_:as:)` returns the bytes to write from page 4, and `decode(_:)` tries each format in turn on memory read from page 4. Order matters in `decode`: ACE magic, TigerTag magic, the Elegoo header (before NDEF, because factory Elegoo tags also carry a URI record), then NDEF records.
+
+`RFIDTagData` is the common model. Fields a format lacks are filled on decode from material defaults (bed temperature for OpenSpool and Elegoo, for example), and fields a format needs but the model lacks are derived (OpenTag3D density from the TigerTag table).
+
+To add a format: add a case to `TagFormat`, write the codec with tests against the format's own published example bytes, and add it to `encode` and `decode`. NDEF formats set `isNDEF` so writes check the capability container.
+
+## Localization
+
+Text in `Text`, `Label`, `Button` and similar takes `LocalizedStringKey`, so literals are picked up automatically. Strings built in code (NFC status, errors) use `String(localized:)`. View helpers that take a label must declare it as `LocalizedStringKey`, not `String`, or the text is shown untranslated.
+
+To find every key, build with `SWIFT_EMIT_LOC_STRINGS=YES` and read the `.stringsdata` files under DerivedData, or open the catalog in Xcode, which syncs it on build.
+
 ## Staying in step with the Android app
 
-The reference is https://github.com/DnG-Crafts/ACE-RFID, under `Android/AceRFID/app/src/main/java/dngsoftware/acerfid/`. `MainActivity.java` has the tag read, write, format and password code; `Utils.java` has the material table and spool lengths. Its commits are titled only by version number, so diff the source to see what changed. Last compared at its v39 (February 2026).
+The reference is https://github.com/DnG-Crafts/ACE-RFID, under `Android/AceRFID/app/src/main/java/dngsoftware/acerfid/`. `MainActivity.java` has the tag read, write, format and password code; `Utils.java` has the material table and spool lengths. Its commits are titled only by version number, so diff the source to see what changed. Last compared at its v39 (February 2026). Its open PR #29 moves custom vendors into the brand field, which this app already does.
 
 ## Tests
 

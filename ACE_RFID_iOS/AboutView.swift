@@ -111,7 +111,7 @@ struct AboutView: View {
                     
                     // Footer
                     VStack(spacing: 8) {
-                        Text("© 2024-2025 Martin Bogo")
+                        Text("© 2024-2026 Martin Bogo")
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }

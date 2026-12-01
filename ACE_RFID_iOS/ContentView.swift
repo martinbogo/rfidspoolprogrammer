@@ -56,6 +56,22 @@ struct ContentView: View {
                                     selectedProfile = profile
                                     spoolSKU = ""
                                 }
+                            },
+                            onLibraryPick: { profile, color, grams in
+                                withAnimation(.spring(response: 0.3)) {
+                                    selectedProfile = profile
+                                    selectedColor = color
+                                    spoolSKU = ""
+                                    if let grams = grams {
+                                        let length = SpoolSize.length(forGrams: grams)
+                                        if let size = SpoolSize.allCases.first(where: { $0.lengthInMeters == length }) {
+                                            selectedSpoolSize = size
+                                            customLength = nil
+                                        } else {
+                                            customLength = length
+                                        }
+                                    }
+                                }
                             }
                         )
                         
@@ -354,9 +370,11 @@ struct FilamentSelectionCard: View {
     @Binding var showingAddFilament: Bool
     @Binding var showingEditFilament: Bool
     let onSelect: (FilamentProfile) -> Void
+    let onLibraryPick: (FilamentProfile, Color, Int?) -> Void
     
     @State private var confirmingDelete = false
     @State private var showingPicker = false
+    @State private var showingLibrary = false
     
     /// A profile read from a tag stays unsaved until the user keeps it
     private func isSaved(_ profile: FilamentProfile) -> Bool {
@@ -374,6 +392,15 @@ struct FilamentSelectionCard: View {
                 Label("Filament", systemImage: "cube.fill")
                     .font(.headline)
                 Spacer()
+                Button(action: { showingLibrary = true }) {
+                    Image(systemName: "books.vertical")
+                        .font(.title3)
+                }
+                .accessibilityLabel("Filament library")
+                .sheet(isPresented: $showingLibrary) {
+                    FilamentLibraryView(database: filamentDB, onPick: onLibraryPick)
+                }
+                
                 Button(action: { showingAddFilament = true }) {
                     Image(systemName: "plus.circle.fill")
                         .font(.title3)
@@ -527,7 +554,7 @@ struct FilamentPickerView: View {
                             }) {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(profile.type.rawValue)
+                                        Text(profile.lineName)
                                             .foregroundColor(.primary)
                                         if !profile.sku.isEmpty {
                                             Text(profile.sku)

@@ -504,6 +504,41 @@ final class ACE_RFID_iOSTests: XCTestCase {
         }
     }
     
+    // MARK: - Filament library
+    
+    /// A trimmed copy of the real Anycubic brand file from the database
+    func testLibraryDecodesBrandFile() throws {
+        let json = """
+        {"version":"1","brand":{"uuid":"u","id":"b","name":"Anycubic","slug":"anycubic"},
+         "materials":[{"id":"m","material":"PLA"}],
+         "filaments":[{"id":"f1","name":"PLA Plus","material":"PLA","min_print_temperature":205,"max_print_temperature":225,
+                       "min_bed_temperature":50,"max_bed_temperature":60,"density":1.24},
+                      {"id":"f2","name":"High-Speed PLA","material":"PLA"},
+                      {"id":"f3","name":"Translucent PETG","material":"PETG"}],
+         "variants":[{"id":"v1","name":"Black","color_hex":"#212721","filament_id":"f1","slug":"black","discontinued":false},
+                     {"id":"v2","name":"Dual","color_hex":["#F4AC23","#2E56F1"],"filament_id":"f1"}],
+         "sizes":[{"id":"s1","variant_id":"v1","filament_weight":1000,"diameter":1.75}],
+         "purchase_links":[]}
+        """
+        let brand = try JSONDecoder().decode(OFDB.Brand.self, from: Data(json.utf8))
+        XCTAssertEqual(brand.brand.name, "Anycubic")
+        XCTAssertEqual(brand.variants[0].hex, "#212721")
+        XCTAssertEqual(brand.variants[1].hex, "#F4AC23", "Multi-colour variants use the first colour")
+        XCTAssertEqual(brand.sizes[0].filament_weight, 1000)
+        XCTAssertEqual(OFDB.materialType(for: brand.filaments[0]), .plaPlus)
+        XCTAssertEqual(OFDB.materialType(for: brand.filaments[1]), .plaHighSpeed)
+        XCTAssertEqual(OFDB.materialType(for: brand.filaments[2]), .petg)
+        XCTAssertEqual(OFDB.brandURL(slug: "bambu_lab")?.absoluteString,
+                       "https://api.openfilamentdatabase.org/json/brands/bambu_lab.json")
+    }
+    
+    func testProductLineShowsInName() {
+        var profile = profile("Sunlu", .pla, "")
+        XCTAssertEqual(profile.displayName, "Sunlu PLA")
+        profile.productLine = "PLA Meta"
+        XCTAssertEqual(profile.displayName, "Sunlu PLA Meta")
+    }
+    
     // MARK: - Tag types
     
     func testTagTypeFromVersionResponse() {

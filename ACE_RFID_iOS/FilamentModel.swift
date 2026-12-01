@@ -213,9 +213,16 @@ struct FilamentProfile: Identifiable, Codable, Hashable {
     var sku: String
     var temperatures: TemperatureSettings
     var isCustom: Bool
+    /// The maker's product name, such as "PLA Basic", for library imports
+    var productLine: String? = nil
+    
+    /// What the picker shows for this profile under its brand
+    var lineName: String {
+        productLine ?? type.rawValue
+    }
     
     var displayName: String {
-        "\(brand) \(type.rawValue) \(sku)".trimmingCharacters(in: .whitespaces)
+        "\(brand) \(lineName) \(sku)".trimmingCharacters(in: .whitespaces)
     }
 }
 

@@ -25,6 +25,7 @@
 		1A000205000000000000001 /* NDEF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000206000000000000001 /* NDEF.swift */; };
 		1A000207000000000000001 /* TagFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000208000000000000001 /* TagFormats.swift */; };
 		1A000209000000000000001 /* TigerTagTables.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000210000000000000001 /* TigerTagTables.swift */; };
+		1A000211000000000000001 /* FilamentLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A000212000000000000001 /* FilamentLibrary.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -50,6 +51,7 @@
 		1A000206000000000000001 /* NDEF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NDEF.swift; sourceTree = "<group>"; };
 		1A000208000000000000001 /* TagFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagFormats.swift; sourceTree = "<group>"; };
 		1A000210000000000000001 /* TigerTagTables.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TigerTagTables.swift; sourceTree = "<group>"; };
+		1A000212000000000000001 /* FilamentLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilamentLibrary.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXContainerItemProxy section */
@@ -104,6 +106,7 @@
 				1A000038000000000000001 /* SettingsView.swift */,
 				1A000040000000000000001 /* TagDetailsModel.swift */,
 				1A000042000000000000001 /* TagDetailsView.swift */,
+				1A000212000000000000001 /* FilamentLibrary.swift */,
 				1A000210000000000000001 /* TigerTagTables.swift */,
 				1A000208000000000000001 /* TagFormats.swift */,
 				1A000206000000000000001 /* NDEF.swift */,
@@ -234,6 +237,7 @@
 				1A000037000000000000001 /* SettingsView.swift in Sources */,
 				1A000039000000000000001 /* TagDetailsModel.swift in Sources */,
 				1A000041000000000000001 /* TagDetailsView.swift in Sources */,
+				1A000211000000000000001 /* FilamentLibrary.swift in Sources */,
 				1A000209000000000000001 /* TigerTagTables.swift in Sources */,
 				1A000207000000000000001 /* TagFormats.swift in Sources */,
 				1A000205000000000000001 /* NDEF.swift in Sources */,

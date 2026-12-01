@@ -96,6 +96,12 @@ struct AboutView: View {
                         )
                         
                         LinkButton(
+                            title: "Open Filament Database",
+                            systemImage: "books.vertical",
+                            url: "https://github.com/OpenFilamentCollective/open-filament-database"
+                        )
+                        
+                        LinkButton(
                             title: "Privacy",
                             systemImage: "hand.raised.fill",
                             url: "https://github.com/martinbogo/rfidspoolprogrammer/blob/main/PRIVACY_POLICY.md"

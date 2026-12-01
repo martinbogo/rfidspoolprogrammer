@@ -20,6 +20,7 @@ struct ContentView: View {
     /// Filament length in metres when it is not one of the standard spool sizes
     @State private var customLength: Int?
     @State private var awaitingLockStatus = false
+    @State private var confirmingReset = false
     @State private var showingColorPicker = false
     @State private var showingAddFilament = false
     @State private var showingEditFilament = false
@@ -66,35 +67,51 @@ struct ContentView: View {
                                 showingColorPicker: $showingColorPicker
                             )
                         }
-                        
-                        // Action Buttons
-                        ActionButtonsCard(
-                            nfcManager: nfcManager,
-                            selectedProfile: selectedProfile,
-                            selectedColor: selectedColor,
-                            selectedSpoolSize: selectedSpoolSize,
-                            spoolSKU: spoolSKU,
-                            customLength: customLength,
-                            onCheckStatus: {
-                                nfcManager.tagLockStatus = ""
-                                awaitingLockStatus = true
-                                nfcManager.checkTagLockStatus()
-                            }
-                        )
                     }
                     .padding(.horizontal)
                 }
                 .padding(.vertical)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Color(.systemGroupedBackground))
+            .safeAreaInset(edge: .bottom) {
+                // Pinned so Write is always one tap away
+                ActionButtonsCard(
+                    nfcManager: nfcManager,
+                    selectedProfile: selectedProfile,
+                    selectedColor: selectedColor,
+                    selectedSpoolSize: selectedSpoolSize,
+                    spoolSKU: spoolSKU,
+                    customLength: customLength,
+                    onCheckStatus: {
+                        nfcManager.tagLockStatus = ""
+                        awaitingLockStatus = true
+                        nfcManager.checkTagLockStatus()
+                    }
+                )
+                .padding(.horizontal)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+                .background(.bar)
+            }
             .navigationTitle("Spool Programmer")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button {
-                        resetToDefaults()
+                        // Only ask when there is something to lose
+                        if selectedProfile == nil && spoolSKU.isEmpty && customLength == nil {
+                            resetToDefaults()
+                        } else {
+                            confirmingReset = true
+                        }
                     } label: {
                         Label("Reset", systemImage: "arrow.counterclockwise")
+                    }
+                    .confirmationDialog("Clear selection?", isPresented: $confirmingReset, titleVisibility: .visible) {
+                        Button("Clear", role: .destructive) {
+                            resetToDefaults()
+                        }
                     }
                 }
                 
@@ -105,12 +122,14 @@ struct ContentView: View {
                         } label: {
                             Image(systemName: "gearshape")
                         }
+                        .accessibilityLabel("Settings")
                         
                         Button {
                             showingAbout = true
                         } label: {
                             Image(systemName: "info.circle")
                         }
+                        .accessibilityLabel("About")
                     }
                 }
             }
@@ -183,13 +202,17 @@ struct ContentView: View {
                 currentTagDetails = TagDetails(
                     uid: nfcManager.tagUID,
                     tagType: nfcManager.tagType.isEmpty ? NTAGType.unknown.displayName : nfcManager.tagType,
-                    memoryUsed: 112,
-                    memoryTotal: nfcManager.tagUserBytes,
+                    capacity: nfcManager.tagUserBytes,
                     readDate: Date(),
-                    hasData: true,
-                    dataType: tagData.summary
+                    data: tagData
                 )
                 showingTagDetails = true
+            }
+            .onChange(of: nfcManager.writeCount) { _, _ in
+                // Batch writing: move a numbered SKU on to the next spool
+                if settings.incrementSKU, let next = RFIDTagData.nextSKU(after: spoolSKU) {
+                    spoolSKU = next
+                }
             }
         }
     }
@@ -218,43 +241,41 @@ struct ContentView: View {
 struct TagStatusCard: View {
     @ObservedObject var nfcManager: NFCManager
     
+    private var hasTag: Bool { !nfcManager.tagUID.isEmpty }
+    
     var body: some View {
-        VStack(spacing: 16) {
-            // Icon
-            ZStack {
-                Circle()
-                    .fill(LinearGradient(
-                        colors: nfcManager.tagUID.isEmpty ? 
-                            [Color.gray.opacity(0.3), Color.gray.opacity(0.1)] :
-                            [Color.blue, Color.cyan],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ))
-                    .frame(width: 80, height: 80)
-                
-                Image(systemName: nfcManager.tagUID.isEmpty ? "wave.3.right" : "checkmark.circle.fill")
-                    .font(.system(size: 36, weight: .medium))
-                    .foregroundColor(.white)
-            }
-            .padding(.top, 8)
-            
-            // Status
-            VStack(spacing: 4) {
-                Text(nfcManager.tagUID.isEmpty ? "No Tag" : "Last Tag")
-                    .font(.headline)
-                    .foregroundColor(.primary)
-                
-                if !nfcManager.tagUID.isEmpty {
-                    Text(nfcManager.tagType)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(LinearGradient(
+                            colors: hasTag ? [Color.blue, Color.cyan] :
+                                [Color.gray.opacity(0.3), Color.gray.opacity(0.1)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ))
+                        .frame(width: 44, height: 44)
                     
-                    Text(nfcManager.tagUID)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    Image(systemName: hasTag ? "checkmark" : "wave.3.right")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundColor(.white)
                 }
+                .accessibilityHidden(true)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hasTag ? "Last Tag" : "No Tag")
+                        .font(.headline)
+                    
+                    if hasTag {
+                        Text("\(nfcManager.tagType)  \(nfcManager.tagUID)")
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                
+                Spacer(minLength: 0)
             }
             
             // Status Message
@@ -267,25 +288,17 @@ struct TagStatusCard: View {
                     Text(nfcManager.statusMessage)
                         .font(.callout)
                         .foregroundColor(.primary)
-                        .multilineTextAlignment(.center)
                 }
-                .padding(.horizontal)
-                .padding(.vertical, 12)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color(.systemBackground))
-                        .shadow(color: .black.opacity(0.05), radius: 4, y: 2)
-                )
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         .background(
-            RoundedRectangle(cornerRadius: 20)
+            RoundedRectangle(cornerRadius: 16)
                 .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
         )
         .padding(.horizontal)
+        .accessibilityElement(children: .combine)
     }
     
     private var statusStyle: (icon: String, color: Color) {
@@ -308,6 +321,12 @@ struct FilamentSelectionCard: View {
     let onSelect: (FilamentProfile) -> Void
     
     @State private var confirmingDelete = false
+    @State private var showingPicker = false
+    
+    /// A profile read from a tag stays unsaved until the user keeps it
+    private func isSaved(_ profile: FilamentProfile) -> Bool {
+        filamentDB.profiles.contains { $0.id == profile.id }
+    }
     
     private func range(_ low: Int, _ high: Int) -> String {
         let unit = settings.temperatureUnit
@@ -329,21 +348,11 @@ struct FilamentSelectionCard: View {
             }
             
             // Profile Picker
-            Menu {
-                ForEach(filamentDB.profiles) { profile in
-                    Button(action: { onSelect(profile) }) {
-                        HStack {
-                            Text(profile.displayName)
-                            if selectedProfile?.id == profile.id {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                    }
-                }
-            } label: {
+            Button(action: { showingPicker = true }) {
                 HStack {
                     Text(selectedProfile?.displayName ?? "Select")
                         .foregroundColor(selectedProfile == nil ? .secondary : .primary)
+                        .multilineTextAlignment(.leading)
                     Spacer()
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption)
@@ -354,6 +363,13 @@ struct FilamentSelectionCard: View {
                     RoundedRectangle(cornerRadius: 12)
                         .fill(Color(.secondarySystemGroupedBackground))
                 )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Filament, \(selectedProfile?.displayName ?? "none selected")")
+            .sheet(isPresented: $showingPicker) {
+                FilamentPickerView(profiles: filamentDB.profiles,
+                                   selectedID: selectedProfile?.id,
+                                   onSelect: onSelect)
             }
             
             // Profile Details
@@ -386,30 +402,43 @@ struct FilamentSelectionCard: View {
                         }
                     }
                     
-                    // Edit/Delete buttons for all profiles (users can manage their own list)
                     Divider()
                     
-                    HStack(spacing: 12) {
-                        Button(action: { showingEditFilament = true }) {
-                            Label("Edit", systemImage: "pencil")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        
-                        Button(role: .destructive, action: { confirmingDelete = true }) {
-                            Label("Delete", systemImage: "trash")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        .confirmationDialog("Delete \(profile.displayName)?",
-                                            isPresented: $confirmingDelete,
-                                            titleVisibility: .visible) {
-                            Button("Delete", role: .destructive) {
-                                filamentDB.deleteProfile(profile)
-                                withAnimation(.spring(response: 0.3)) {
-                                    selectedProfile = nil
+                    if isSaved(profile) {
+                        HStack(spacing: 12) {
+                            Button(action: { showingEditFilament = true }) {
+                                Label("Edit", systemImage: "pencil")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            
+                            Button(role: .destructive, action: { confirmingDelete = true }) {
+                                Label("Delete", systemImage: "trash")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .confirmationDialog("Delete \(profile.displayName)?",
+                                                isPresented: $confirmingDelete,
+                                                titleVisibility: .visible) {
+                                Button("Delete", role: .destructive) {
+                                    filamentDB.deleteProfile(profile)
+                                    withAnimation(.spring(response: 0.3)) {
+                                        selectedProfile = nil
+                                    }
                                 }
                             }
+                        }
+                    } else {
+                        // Read from a tag and not in the list yet
+                        HStack(spacing: 12) {
+                            Text("From tag, not saved")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            Button(action: { filamentDB.addProfile(profile) }) {
+                                Label("Save", systemImage: "plus")
+                            }
+                            .buttonStyle(.bordered)
                         }
                     }
                 }
@@ -420,6 +449,86 @@ struct FilamentSelectionCard: View {
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color(.systemBackground))
         )
+    }
+}
+
+// MARK: - Filament Picker
+
+/// Profiles grouped by brand, with search
+struct FilamentPickerView: View {
+    let profiles: [FilamentProfile]
+    let selectedID: UUID?
+    let onSelect: (FilamentProfile) -> Void
+    @Environment(\.dismiss) var dismiss
+    
+    @State private var search = ""
+    
+    /// Brands in the order they first appear, each with its matching profiles
+    private var groups: [(brand: String, profiles: [FilamentProfile])] {
+        let query = search.trimmingCharacters(in: .whitespaces)
+        let matching = query.isEmpty ? profiles : profiles.filter {
+            $0.displayName.localizedCaseInsensitiveContains(query)
+        }
+        var order = [String]()
+        var byBrand = [String: [FilamentProfile]]()
+        for profile in matching {
+            if byBrand[profile.brand] == nil {
+                order.append(profile.brand)
+            }
+            byBrand[profile.brand, default: []].append(profile)
+        }
+        return order.map { ($0, byBrand[$0] ?? []) }
+    }
+    
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(groups, id: \.brand) { group in
+                    Section(group.brand.isEmpty ? "No Brand" : group.brand) {
+                        ForEach(group.profiles) { profile in
+                            Button(action: {
+                                onSelect(profile)
+                                dismiss()
+                            }) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(profile.type.rawValue)
+                                            .foregroundColor(.primary)
+                                        if !profile.sku.isEmpty {
+                                            Text(profile.sku)
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    if profile.id == selectedID {
+                                        Image(systemName: "checkmark")
+                                            .foregroundColor(.accentColor)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(profile.id == selectedID ? .isSelected : [])
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if groups.isEmpty {
+                    Text("No Matches")
+                        .foregroundColor(.secondary)
+                }
+            }
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
+            .navigationTitle("Filament")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
     }
 }
 
@@ -487,6 +596,7 @@ struct SpoolConfigCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Color")
+                .accessibilityValue(selectedColor.hexRGB)
                 
                 // Spool Size Picker
                 VStack(alignment: .leading, spacing: 8) {
@@ -635,7 +745,7 @@ struct ActionButtonsCard: View {
     @State private var confirmingFormat = false
     
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 8) {
             // Primary Action - Write
             Button(action: {
                 guard let profile = selectedProfile else {
@@ -658,7 +768,7 @@ struct ActionButtonsCard: View {
                         .font(.headline)
                 }
                 .frame(maxWidth: .infinity)
-                .padding()
+                .padding(.vertical, 13)
                 .background(
                     Group {
                         if selectedProfile == nil {
@@ -728,18 +838,17 @@ struct ActionButton: View {
     
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            HStack(spacing: 6) {
                 Image(systemName: icon)
-                    .font(.title3)
                 Text(title)
-                    .font(.caption)
                     .fontWeight(.medium)
             }
+            .font(.subheadline)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
+            .padding(.vertical, 10)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.systemBackground))
+                    .fill(Color(.secondarySystemGroupedBackground))
             )
             .foregroundColor(disabled ? .gray : color)
         }
@@ -763,6 +872,7 @@ struct DetailRow: View {
                 .font(.subheadline)
                 .fontWeight(.medium)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -792,6 +902,47 @@ struct TemperatureBadge: View {
             RoundedRectangle(cornerRadius: 8)
                 .fill(Color(.secondarySystemGroupedBackground))
         )
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A temperature that can be typed or stepped. Values are always Celsius,
+/// because that is what the tag stores.
+struct TemperatureRow: View {
+    let label: String
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    
+    var body: some View {
+        HStack {
+            Text(label)
+            Spacer()
+            TextField(label, value: $value, format: .number)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 64)
+            Text("°C")
+                .foregroundColor(.secondary)
+                .accessibilityHidden(true)
+            Stepper(label, onIncrement: {
+                value = min(value + 5, range.upperBound)
+            }, onDecrement: {
+                value = max(value - 5, range.lowerBound)
+            })
+            .labelsHidden()
+        }
+    }
+}
+
+extension TemperatureSettings {
+    /// Limits typed values to what the tag and a printer can use, and puts
+    /// each pair in order.
+    func normalized() -> TemperatureSettings {
+        func clamp(_ value: Int, _ upper: Int) -> Int { min(max(value, 0), upper) }
+        let extruder = [clamp(extruderMin, 500), clamp(extruderMax, 500)]
+        let bed = [clamp(bedMin, 200), clamp(bedMax, 200)]
+        return TemperatureSettings(extruderMin: extruder.min() ?? 0, extruderMax: extruder.max() ?? 0,
+                                   bedMin: bed.min() ?? 0, bedMax: bed.max() ?? 0)
     }
 }
 
@@ -890,10 +1041,10 @@ struct AddFilamentView: View {
                 }
                 
                 Section("Temperatures") {
-                    Stepper("Extruder Min: \(extruderMin)°C", value: $extruderMin, in: 150...300, step: 5)
-                    Stepper("Extruder Max: \(extruderMax)°C", value: $extruderMax, in: 150...300, step: 5)
-                    Stepper("Bed Min: \(bedMin)°C", value: $bedMin, in: 0...120, step: 5)
-                    Stepper("Bed Max: \(bedMax)°C", value: $bedMax, in: 0...120, step: 5)
+                    TemperatureRow(label: "Extruder Min", value: $extruderMin, range: 0...500)
+                    TemperatureRow(label: "Extruder Max", value: $extruderMax, range: 0...500)
+                    TemperatureRow(label: "Bed Min", value: $bedMin, range: 0...200)
+                    TemperatureRow(label: "Bed Max", value: $bedMax, range: 0...200)
                     
                     Button("Defaults") {
                         let temps = TemperatureSettings.defaultTemperatures(for: type)
@@ -919,11 +1070,9 @@ struct AddFilamentView: View {
                             type: type,
                             sku: sku,
                             temperatures: TemperatureSettings(
-                                extruderMin: min(extruderMin, extruderMax),
-                                extruderMax: max(extruderMin, extruderMax),
-                                bedMin: min(bedMin, bedMax),
-                                bedMax: max(bedMin, bedMax)
-                            ),
+                                extruderMin: extruderMin, extruderMax: extruderMax,
+                                bedMin: bedMin, bedMax: bedMax
+                            ).normalized(),
                             isCustom: true
                         )
                         database.addProfile(profile)
@@ -973,10 +1122,10 @@ struct EditFilamentView: View {
                 }
                 
                 Section("Temperatures") {
-                    Stepper("Extruder Min: \(extruderMin)°C", value: $extruderMin, in: 150...300, step: 5)
-                    Stepper("Extruder Max: \(extruderMax)°C", value: $extruderMax, in: 150...300, step: 5)
-                    Stepper("Bed Min: \(bedMin)°C", value: $bedMin, in: 0...120, step: 5)
-                    Stepper("Bed Max: \(bedMax)°C", value: $bedMax, in: 0...120, step: 5)
+                    TemperatureRow(label: "Extruder Min", value: $extruderMin, range: 0...500)
+                    TemperatureRow(label: "Extruder Max", value: $extruderMax, range: 0...500)
+                    TemperatureRow(label: "Bed Min", value: $bedMin, range: 0...200)
+                    TemperatureRow(label: "Bed Max", value: $bedMax, range: 0...200)
                 }
             }
             .navigationTitle("Edit Filament")
@@ -993,11 +1142,9 @@ struct EditFilamentView: View {
                         updatedProfile.sku = sku
                         updatedProfile.name = "\(brand) \(type.rawValue) \(sku)"
                         updatedProfile.temperatures = TemperatureSettings(
-                            extruderMin: min(extruderMin, extruderMax),
-                            extruderMax: max(extruderMin, extruderMax),
-                            bedMin: min(bedMin, bedMax),
-                            bedMax: max(bedMin, bedMax)
-                        )
+                            extruderMin: extruderMin, extruderMax: extruderMax,
+                            bedMin: bedMin, bedMax: bedMax
+                        ).normalized()
                         database.updateProfile(updatedProfile)
                         dismiss()
                     }

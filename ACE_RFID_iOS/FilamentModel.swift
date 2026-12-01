@@ -491,11 +491,12 @@ struct RFIDTagData {
         )
     }
     
-    /// Finds the saved profile this tag belongs to, creating one when the
-    /// brand and material are new. `exactSKU` is false when the profile was
-    /// matched on brand and material only, so the tag's SKU is specific to
-    /// this spool and should not become another saved profile.
-    func resolveProfile(in database: FilamentDatabase) -> (profile: FilamentProfile, exactSKU: Bool) {
+    /// Finds the saved profile this tag belongs to. When the brand and
+    /// material are new, a profile is built from the tag but not saved;
+    /// `isSaved` is false and the caller decides whether to keep it.
+    /// `exactSKU` is false when the profile was matched on brand and material
+    /// only, so the tag's SKU is specific to this spool.
+    func resolveProfile(in database: FilamentDatabase) -> (profile: FilamentProfile, exactSKU: Bool, isSaved: Bool) {
         let type = FilamentType(material)
         let displayBrand = TagBrand.displayName(for: brand)
         let candidates = database.profiles.filter {
@@ -504,19 +505,41 @@ struct RFIDTagData {
         
         if var exact = candidates.first(where: { $0.sku == sku }) {
             exact.temperatures = temperatures
-            return (exact, true)
+            return (exact, true, true)
         }
         if var close = candidates.first {
             close.temperatures = temperatures
-            return (close, false)
+            return (close, false, true)
         }
         
         let newProfile = FilamentProfile(
             name: "\(displayBrand) \(type.rawValue) \(sku)".trimmingCharacters(in: .whitespaces),
             brand: displayBrand, type: type, sku: sku, temperatures: temperatures, isCustom: true
         )
-        database.addProfile(newProfile)
-        debugLog("Created new profile from tag: \(newProfile.name)")
-        return (newProfile, true)
+        return (newProfile, true, false)
+    }
+    
+    /// The next SKU in a numbered series: "SPOOL-009" becomes "SPOOL-010".
+    /// Returns nil when the SKU does not end in a number.
+    static func nextSKU(after sku: String) -> String? {
+        let digits = sku.reversed().prefix { $0.isASCII && $0.isNumber }
+        guard !digits.isEmpty, let number = UInt64(String(digits.reversed())) else { return nil }
+        let (next, overflow) = number.addingReportingOverflow(1)
+        guard !overflow else { return nil }
+        let prefix = sku.dropLast(digits.count)
+        let text = String(next)
+        let padding = String(repeating: "0", count: max(0, digits.count - text.count))
+        return prefix + padding + text
+    }
+
+}
+
+extension Color {
+    /// "#RRGGBB", for labels and VoiceOver
+    var hexRGB: String {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        func byte(_ value: CGFloat) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
     }
 }

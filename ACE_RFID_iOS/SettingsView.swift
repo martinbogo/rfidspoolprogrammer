@@ -58,6 +58,7 @@ struct SettingsView: View {
                 Section(header: Text("NFC")) {
                     Toggle("Verify After Write", isOn: $settings.autoVerifyEnabled)
                     Toggle("Haptics", isOn: $settings.hapticFeedbackEnabled)
+                    Toggle("Increment SKU After Write", isOn: $settings.incrementSKU)
                 }
                 
                 // Profile backup

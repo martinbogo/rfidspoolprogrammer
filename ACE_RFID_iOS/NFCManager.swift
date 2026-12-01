@@ -153,6 +153,8 @@ class NFCManager: NSObject, ObservableObject {
     @Published var tagType: String = ""
     @Published var statusMessage: String = ""
     @Published var statusLevel: StatusLevel = .info
+    /// Goes up by one after every successful write
+    @Published var writeCount = 0
     @Published var lastReadData: RFIDTagData?
     @Published var lastReadBytes: [UInt8]?
     @Published var tagLockStatus: String = ""
@@ -888,6 +890,7 @@ extension NFCManager: NFCTagReaderSessionDelegate {
             guard AppSettings.shared.autoVerifyEnabled else {
                 DispatchQueue.main.async {
                     self.setStatus("Written", .success)
+                    self.writeCount += 1
                     self.playSuccessHaptic()
                 }
                 self.endSession(session, alert: "Written")
@@ -928,6 +931,7 @@ extension NFCManager: NFCTagReaderSessionDelegate {
                 debugLog("Verification success: all \(bytesToCompare) bytes match")
                 DispatchQueue.main.async {
                     self.setStatus("Written and verified", .success)
+                    self.writeCount += 1
                     self.playSuccessHaptic()
                 }
                 self.endSession(session, alert: "Verified")

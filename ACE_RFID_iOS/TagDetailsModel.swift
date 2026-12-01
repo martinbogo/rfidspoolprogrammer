@@ -2,7 +2,7 @@
 //  TagDetailsModel.swift
 //  Spool Programmer
 //
-//  Enhanced tag information display
+//  What a read found on a tag
 //
 
 import Foundation
@@ -10,20 +10,11 @@ import Foundation
 struct TagDetails {
     let uid: String
     let tagType: String
-    let memoryUsed: Int
-    let memoryTotal: Int
+    /// User memory of the tag in bytes
+    let capacity: Int
     let readDate: Date
-    let hasData: Bool
-    let dataType: String?
-    
-    var memoryUsagePercent: Double {
-        guard memoryTotal > 0 else { return 0 }
-        return Double(memoryUsed) / Double(memoryTotal) * 100
-    }
-    
-    var memoryUsageText: String {
-        "\(memoryUsed) / \(memoryTotal) bytes"
-    }
+    /// Nil for an empty tag
+    let data: RFIDTagData?
     
     var formattedReadDate: String {
         let formatter = RelativeDateTimeFormatter()

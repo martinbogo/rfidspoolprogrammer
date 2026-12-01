@@ -15,6 +15,8 @@ struct ColorPickerView: View {
     @State private var red: Double = 0.0
     @State private var green: Double = 0.0
     @State private var blue: Double = 1.0
+    /// Kept so moving a slider does not make a translucent color opaque
+    @State private var alpha: Double = 1.0
     @State private var hexInput = ""
     @State private var showHexAlert = false
     @State private var photoItem: PhotosPickerItem?
@@ -203,6 +205,18 @@ struct ColorPickerView: View {
                                 }
                                 .frame(height: 40)
                             }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Blue")
+                            .accessibilityValue("\(Int(blue * 100)) percent")
+                            .accessibilityAdjustableAction { adjust(&blue, $0) }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Green")
+                            .accessibilityValue("\(Int(green * 100)) percent")
+                            .accessibilityAdjustableAction { adjust(&green, $0) }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Red")
+                            .accessibilityValue("\(Int(red * 100)) percent")
+                            .accessibilityAdjustableAction { adjust(&red, $0) }
                             
                             // Green Slider
                             VStack(alignment: .leading, spacing: 8) {
@@ -375,7 +389,18 @@ struct ColorPickerView: View {
     // MARK: - Helper Functions
     
     private func updateColor() {
-        selectedColor = Color(red: red, green: green, blue: blue)
+        selectedColor = Color(red: red, green: green, blue: blue, opacity: alpha)
+    }
+    
+    /// VoiceOver swipe up or down on a slider
+    private func adjust(_ channel: inout Double, _ direction: AccessibilityAdjustmentDirection) {
+        let step = 0.05
+        switch direction {
+        case .increment: channel = min(1, channel + step)
+        case .decrement: channel = max(0, channel - step)
+        @unknown default: break
+        }
+        updateColor()
     }
     
     private func updateFromColor() {
@@ -389,6 +414,7 @@ struct ColorPickerView: View {
         red = Double(r)
         green = Double(g)
         blue = Double(b)
+        alpha = Double(a)
     }
     
     private func colorsMatch(_ color1: Color, _ color2: Color) -> Bool {
@@ -646,6 +672,8 @@ struct PresetColorButton: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

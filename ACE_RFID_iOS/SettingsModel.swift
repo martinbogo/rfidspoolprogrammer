@@ -18,6 +18,7 @@ class AppSettings: ObservableObject {
         static let hapticFeedback = "hapticFeedback"
         static let temperatureUnit = "temperatureUnit"
         static let showDebugInfo = "showDebugInfo"
+        static let incrementSKU = "incrementSKU"
     }
     
     @Published var defaultSpoolSize: SpoolSize {
@@ -50,6 +51,13 @@ class AppSettings: ObservableObject {
         }
     }
     
+    /// After a successful write, advance a numbered per-spool SKU for the next tag
+    @Published var incrementSKU: Bool {
+        didSet {
+            UserDefaults.standard.set(incrementSKU, forKey: Keys.incrementSKU)
+        }
+    }
+    
     init() {
         // Load saved settings or use defaults
         if let savedSize = UserDefaults.standard.string(forKey: Keys.defaultSpoolSize),
@@ -70,6 +78,7 @@ class AppSettings: ObservableObject {
         }
         
         self.showDebugInfo = UserDefaults.standard.bool(forKey: Keys.showDebugInfo)
+        self.incrementSKU = UserDefaults.standard.bool(forKey: Keys.incrementSKU)
     }
     
     func resetToDefaults() {
@@ -78,6 +87,7 @@ class AppSettings: ObservableObject {
         hapticFeedbackEnabled = true
         temperatureUnit = .celsius
         showDebugInfo = false
+        incrementSKU = false
     }
 }
 

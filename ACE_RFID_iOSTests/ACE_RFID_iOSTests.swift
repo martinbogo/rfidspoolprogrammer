@@ -199,8 +199,29 @@ final class ACE_RFID_iOSTests: XCTestCase {
         
         let unknown = RFIDTagData(sku: "", brand: "NewBrand", material: "PCTG", color: .blue,
                                   temperatures: .defaultTemperatures(for: FilamentType("PCTG")), lengthMeters: 330)
-        XCTAssertTrue(unknown.resolveProfile(in: database).exactSKU)
-        XCTAssertEqual(database.profiles.count, count + 1)
+        let fresh = unknown.resolveProfile(in: database)
+        XCTAssertFalse(fresh.isSaved, "A profile built from a tag is offered, not saved")
+        XCTAssertEqual(fresh.profile.type.rawValue, "PCTG")
+        XCTAssertEqual(database.profiles.count, count)
+        XCTAssertTrue(match.isSaved)
+    }
+    
+    func testNextSKU() {
+        XCTAssertEqual(RFIDTagData.nextSKU(after: "42"), "43")
+        XCTAssertEqual(RFIDTagData.nextSKU(after: "SPOOL-009"), "SPOOL-010")
+        XCTAssertEqual(RFIDTagData.nextSKU(after: "A99"), "A100")
+        XCTAssertNil(RFIDTagData.nextSKU(after: "AHPLPBK"))
+        XCTAssertNil(RFIDTagData.nextSKU(after: ""))
+    }
+    
+    func testTemperaturesAreNormalized() {
+        let typed = TemperatureSettings(extruderMin: 260, extruderMax: 220, bedMin: -5, bedMax: 900).normalized()
+        XCTAssertEqual(typed, TemperatureSettings(extruderMin: 220, extruderMax: 260, bedMin: 0, bedMax: 200))
+    }
+    
+    func testHexColor() {
+        XCTAssertEqual(Color(red: 1, green: 0, blue: 0).hexRGB, "#FF0000")
+        XCTAssertEqual(Color.white.hexRGB, "#FFFFFF")
     }
     
     func testBackupRoundTripSkipsDuplicates() throws {

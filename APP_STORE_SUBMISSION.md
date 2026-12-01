@@ -53,7 +53,7 @@ NFC cannot be tested in the simulator. Check these on a phone:
 
 ## Next Release: 1.4.0 (build 6)
 
-Submitted for review on 2026-11-30, manual release. 1.3.0 (build 4) was withdrawn from review and its version renamed to 1.4.0, so 1.3.0 never shipped.
+Submitted for review on 2026-11-30. Set to release automatically once approved. 1.3.0 (build 4) was withdrawn from review and its version renamed to 1.4.0, so 1.3.0 never shipped.
 
 Build 5 was uploaded to TestFlight but shows the app in a translation instead of English on English-language phones (the Info.plist had no development region). Build 6 fixes it; do not ship build 5.
 
@@ -192,8 +192,8 @@ The uploaded build is available to the internal group (Spool Programmer Small Te
 - [x] Committed and pushed
 - [x] Archived and uploaded to App Store Connect (2026-11-30)
 - [x] iPhone and iPhone Duo screenshots uploaded
-- [x] Submitted for App Store review (2026-11-30), manual release
+- [x] Submitted for App Store review (2026-11-30), automatic release on approval
 - [ ] Tested on a physical iPhone
 - [ ] Released
 
-The build was submitted without a device test. Run the device checklist above on the TestFlight build before pressing Release. Build 5 was expired in TestFlight on 2026-11-30.
+The build was submitted without a device test. Release is automatic, so run the device checklist above on the TestFlight build as soon as possible. Build 5 was expired in TestFlight on 2026-11-30.
